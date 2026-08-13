@@ -10,6 +10,7 @@ import {
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { API_URL, ensureGuestAuth } from '../api/client';
 import { playTheme, stopTheme } from '../audio/sounds';
+import { needsPlayerSetup } from '../profile/storage';
 import { colors } from '../theme/colors';
 import type { RootStackParamList } from '../navigation/types';
 
@@ -93,7 +94,8 @@ export function TitleScreen({ navigation }: Props) {
     if (starting || !ready) return;
     setStarting(true);
     await stopTheme();
-    navigation.replace('Inbox');
+    const needsSetup = await needsPlayerSetup();
+    navigation.replace(needsSetup ? 'PlayerSetup' : 'Inbox');
   };
 
   return (

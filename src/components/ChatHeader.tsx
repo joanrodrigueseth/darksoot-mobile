@@ -1,55 +1,74 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import {
-  avatarGradient,
-  initialsFromName,
-} from '../characters/assets';
-import { colors } from '../theme/colors';
+import { CharacterAvatar } from './CharacterAvatar';
+import { Fonts } from '../theme/fonts';
+import { useAppTheme } from '../theme/ThemeContext';
 
 type Props = {
   name: string;
   status: string;
   contactId: string;
+  online?: boolean;
   onBack: () => void;
   onOpenProfile: () => void;
-  onCall: () => void;
 };
 
 export function ChatHeader({
   name,
   status,
   contactId,
+  online = true,
   onBack,
   onOpenProfile,
-  onCall,
 }: Props) {
-  const gradient = avatarGradient(contactId);
-  const initials = initialsFromName(name);
+  const { colors, scheme } = useAppTheme();
+  const barBg = colors.navBg;
+  const backBg =
+    scheme === 'light' ? colors.surfaceElevated : colors.surface;
 
   return (
-    <View style={styles.wrap}>
-      <Pressable onPress={onBack} hitSlop={12} style={styles.back}>
-        <Ionicons name="chevron-back" size={32} color={colors.text} />
+    <View
+      style={[
+        styles.wrap,
+        {
+          backgroundColor: barBg,
+          borderBottomColor: colors.border,
+          paddingTop: 8,
+        },
+      ]}
+    >
+      <Pressable
+        onPress={onBack}
+        style={({ pressed }) => [
+          styles.back,
+          { backgroundColor: backBg },
+          pressed && styles.pressed,
+        ]}
+        accessibilityLabel="Voltar"
+      >
+        <Ionicons name="chevron-back" size={22} color={colors.text} />
       </Pressable>
+
       <Pressable onPress={onOpenProfile} style={styles.identity}>
-        <LinearGradient colors={gradient} style={styles.avatar}>
-          <Text style={styles.initials}>{initials}</Text>
-        </LinearGradient>
+        <View style={styles.avatarWrap}>
+          <CharacterAvatar avatarKey={contactId} name={name} size={44} />
+          {online ? (
+            <View style={[styles.onlineDot, { borderColor: barBg }]} />
+          ) : null}
+        </View>
         <View style={styles.meta}>
-          <Text style={styles.name}>{name}</Text>
-          <Text style={styles.status}>{status}</Text>
+          <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
+            {name}
+          </Text>
+          <Text
+            style={[styles.status, { color: colors.textMuted }]}
+            numberOfLines={1}
+          >
+            {status}
+          </Text>
         </View>
       </Pressable>
-      <View style={styles.actions}>
-        <Pressable onPress={onCall} hitSlop={10} style={styles.actionBtn}>
-          <Ionicons name="call-outline" size={26} color={colors.text} />
-        </Pressable>
-        <Pressable onPress={onOpenProfile} hitSlop={10} style={styles.actionBtn}>
-          <Ionicons name="person-circle-outline" size={28} color={colors.text} />
-        </Pressable>
-      </View>
     </View>
   );
 }
@@ -58,41 +77,52 @@ const styles = StyleSheet.create({
   wrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 12,
-    backgroundColor: colors.header,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
+    gap: 12,
   },
-  back: { paddingHorizontal: 4 },
+  back: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.28,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
+  },
   identity: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
   },
-  avatar: {
+  avatarWrap: {
     width: 44,
     height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
   },
-  initials: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '700',
+  onlineDot: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 11,
+    height: 11,
+    borderRadius: 6,
+    backgroundColor: '#34c759',
+    borderWidth: 2,
   },
   meta: { flex: 1 },
-  name: { color: colors.text, fontWeight: '700', fontSize: 19 },
-  status: { color: colors.textMuted, fontSize: 14, marginTop: 2 },
-  actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingRight: 6,
+  name: {
+    fontFamily: Fonts.semibold,
+    fontSize: 16,
   },
-  actionBtn: {
-    padding: 6,
+  status: {
+    fontFamily: Fonts.regular,
+    fontSize: 12,
+    marginTop: 1,
   },
+  pressed: { opacity: 0.75 },
 });

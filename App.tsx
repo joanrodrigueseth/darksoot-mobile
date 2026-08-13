@@ -1,8 +1,20 @@
-import React from 'react';
-import { NavigationContainer, DarkTheme } from '@react-navigation/native';
+import React, { useEffect, useMemo } from 'react';
+import { StatusBar as RNStatusBar, View } from 'react-native';
+import {
+  DefaultTheme,
+  DarkTheme,
+  NavigationContainer,
+} from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import {
+  useFonts,
+  Poppins_400Regular,
+  Poppins_500Medium,
+  Poppins_600SemiBold,
+  Poppins_700Bold,
+} from '@expo-google-fonts/poppins';
 import { BootScreen } from './src/screens/BootScreen';
 import { TitleScreen } from './src/screens/TitleScreen';
 import { InboxScreen } from './src/screens/InboxScreen';
@@ -12,45 +24,94 @@ import { ProfileScreen } from './src/screens/ProfileScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { CharacterProfileScreen } from './src/screens/CharacterProfileScreen';
 import { CallScreen } from './src/screens/CallScreen';
+import { PlayerSetupScreen } from './src/screens/PlayerSetupScreen';
+import { AppNotifyProvider } from './src/notify/AppNotify';
+import { AppThemeProvider, useAppTheme } from './src/theme/ThemeContext';
+import { VpnProvider } from './src/vpn/VpnContext';
+import { AppStatusBar } from './src/components/AppStatusBar';
 import type { RootStackParamList } from './src/navigation/types';
-import { colors } from './src/theme/colors';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
-const theme = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    background: colors.bg,
-    card: colors.bg,
-    text: colors.text,
-    primary: colors.accent,
-    border: colors.border,
-  },
-};
+function ThemedAppFrame({ children }: { children: React.ReactNode }) {
+  const { colors } = useAppTheme();
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <AppStatusBar />
+      <View style={{ flex: 1, backgroundColor: colors.bg }}>{children}</View>
+    </View>
+  );
+}
+
+function RootNavigation() {
+  const { colors, scheme } = useAppTheme();
+
+  useEffect(() => {
+    RNStatusBar.setHidden(true, 'fade');
+  }, []);
+
+  const navTheme = useMemo(() => {
+    const base = scheme === 'light' ? DefaultTheme : DarkTheme;
+    return {
+      ...base,
+      colors: {
+        ...base.colors,
+        background: colors.bg,
+        card: colors.bg,
+        text: colors.text,
+        primary: colors.accent,
+        border: colors.border,
+      },
+    };
+  }, [colors, scheme]);
+
+  return (
+    <NavigationContainer theme={navTheme}>
+      <StatusBar hidden />
+      <Stack.Navigator
+        screenOptions={{ headerShown: false, animation: 'fade' }}
+      >
+        <Stack.Screen name="Boot" component={BootScreen} />
+        <Stack.Screen name="Title" component={TitleScreen} />
+        <Stack.Screen name="PlayerSetup" component={PlayerSetupScreen} />
+        <Stack.Screen name="Inbox" component={InboxScreen} />
+        <Stack.Screen name="Chat" component={ChatScreen} />
+        <Stack.Screen
+          name="CharacterProfile"
+          component={CharacterProfileScreen}
+        />
+        <Stack.Screen name="Call" component={CallScreen} />
+        <Stack.Screen name="MinigamePendrive" component={MinigameScreen} />
+        <Stack.Screen name="Profile" component={ProfileScreen} />
+        <Stack.Screen name="Settings" component={SettingsScreen} />
+      </Stack.Navigator>
+    </NavigationContainer>
+  );
+}
 
 export default function App() {
+  const [fontsLoaded] = useFonts({
+    Poppins_400Regular,
+    Poppins_500Medium,
+    Poppins_600SemiBold,
+    Poppins_700Bold,
+  });
+
+  if (!fontsLoaded) {
+    return <View style={{ flex: 1, backgroundColor: '#0a0a0c' }} />;
+  }
+
   return (
     <SafeAreaProvider>
-      <NavigationContainer theme={theme}>
-        <StatusBar style="light" />
-        <Stack.Navigator
-          screenOptions={{ headerShown: false, animation: 'fade' }}
-        >
-          <Stack.Screen name="Boot" component={BootScreen} />
-          <Stack.Screen name="Title" component={TitleScreen} />
-          <Stack.Screen name="Inbox" component={InboxScreen} />
-          <Stack.Screen name="Chat" component={ChatScreen} />
-          <Stack.Screen
-            name="CharacterProfile"
-            component={CharacterProfileScreen}
-          />
-          <Stack.Screen name="Call" component={CallScreen} />
-          <Stack.Screen name="MinigamePendrive" component={MinigameScreen} />
-          <Stack.Screen name="Profile" component={ProfileScreen} />
-          <Stack.Screen name="Settings" component={SettingsScreen} />
-        </Stack.Navigator>
-      </NavigationContainer>
+      <AppThemeProvider>
+        <VpnProvider>
+          <ThemedAppFrame>
+            <AppNotifyProvider>
+              <RootNavigation />
+            </AppNotifyProvider>
+          </ThemedAppFrame>
+        </VpnProvider>
+      </AppThemeProvider>
     </SafeAreaProvider>
   );
 }

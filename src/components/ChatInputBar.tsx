@@ -1,7 +1,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
+import { useAppTheme } from '../theme/ThemeContext';
+import { Fonts } from '../theme/fonts';
 
 type Props = {
   canReply?: boolean;
@@ -14,37 +15,38 @@ export function ChatInputBar({
   composing = false,
   onPressMessage,
 }: Props) {
+  const { colors, scheme } = useAppTheme();
+  const pillBg = scheme === 'light' ? '#ffffff' : colors.surface;
+  const sendBg = colors.accent;
+  const placeholderColor =
+    scheme === 'light' ? '#4a4a52' : '#d2d2d8';
+  const placeholder = composing
+    ? 'Escolha uma resposta…'
+    : canReply
+      ? 'Escreva uma mensagem'
+      : 'Escreva uma mensagem';
+
   return (
     <View style={styles.wrap}>
-      <View style={[styles.camera, !canReply && styles.dimmed]}>
-        <Ionicons name="camera" size={20} color="#fff" />
-      </View>
       <Pressable
         disabled={!canReply}
         onPress={onPressMessage}
         style={[
-          styles.input,
-          canReply && styles.inputReady,
-          composing && styles.inputComposing,
+          styles.pill,
+          { backgroundColor: pillBg },
           !canReply && styles.dimmed,
         ]}
       >
         <Text
           style={[
             styles.placeholder,
-            canReply && styles.placeholderReady,
+            { color: placeholderColor },
           ]}
         >
-          {composing
-            ? 'Escolha uma resposta…'
-            : canReply
-              ? 'Toque para responder…'
-              : 'Mensagem...'}
+          {placeholder}
         </Text>
-        <View style={styles.icons}>
-          <Ionicons name="mic-outline" size={20} color={colors.textMuted} />
-          <Ionicons name="image-outline" size={20} color={colors.textMuted} />
-          <Ionicons name="happy-outline" size={20} color={colors.textMuted} />
+        <View style={[styles.send, { backgroundColor: sendBg }]}>
+          <Ionicons name="paper-plane" size={16} color="#fff" />
         </View>
       </Pressable>
     </View>
@@ -53,41 +55,35 @@ export function ChatInputBar({
 
 const styles = StyleSheet.create({
   wrap: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    gap: 8,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    borderRadius: 28,
+    paddingLeft: 18,
+    paddingRight: 6,
+    paddingVertical: 6,
+    minHeight: 52,
+    shadowColor: '#000',
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
   },
-  camera: {
+  placeholder: {
+    flex: 1,
+    fontFamily: Fonts.regular,
+    fontSize: 15,
+    letterSpacing: 0.2,
+  },
+  send: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  input: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.inputBg,
-    borderRadius: 22,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  inputReady: {
-    borderColor: colors.accent,
-  },
-  inputComposing: {
-    borderColor: colors.purple,
-    backgroundColor: '#252530',
-  },
-  dimmed: { opacity: 0.55 },
-  placeholder: { flex: 1, color: colors.textMuted, fontSize: 15 },
-  placeholderReady: { color: colors.text },
-  icons: { flexDirection: 'row', gap: 12 },
+  dimmed: { opacity: 0.72 },
 });

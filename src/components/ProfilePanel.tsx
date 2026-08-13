@@ -10,7 +10,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -22,33 +21,61 @@ import {
   type UserProfile,
 } from '../profile/storage';
 import { updateDisplayName } from '../api/client';
+import { formatApiError } from '../api/errors';
+import { openExternalUrl } from '../linking/openExternal';
+import {
+  notifyError,
+  notifySuccess,
+  notifyWarning,
+} from '../notify/AppNotify';
 import { colors } from '../theme/colors';
+import { loadWallet, purchaseCover, type WalletState } from '../themes/storage';
+import { useAppTheme } from '../theme/ThemeContext';
+import {
+  getProfileCover,
+  type CoverId,
+  type ProfileCover,
+} from '../covers/catalog';
+import {
+  guessMediaKind,
+  MediaViewerModal,
+  type MediaItem,
+} from './MediaViewerModal';
+import { CoverPickerModal } from './CoverPickerModal';
 
 const ACCENT = '#5ce1ff';
-const PINK = '#ff4d9a';
 const { width: WIN_W } = Dimensions.get('window');
 const BANNER_H = 168;
 const AVATAR = 128;
 const COLS = 3;
 const CELL = WIN_W / COLS;
 
-async function pickImage(square = true): Promise<string | null> {
+async function pickMedia(
+  opts: { square?: boolean; allowVideo?: boolean } = {},
+): Promise<{ uri: string; kind: 'image' | 'video' } | null> {
+  const { square = true, allowVideo = false } = opts;
   const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!perm.granted) {
-    Alert.alert(
+    notifyWarning(
       'Permissão necessária',
-      'Permita acesso à galeria para escolher fotos.',
+      'Permita acesso à galeria para escolher fotos e vídeos.',
     );
     return null;
   }
   const result = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ['images'],
+    mediaTypes: allowVideo ? ['images', 'videos'] : ['images'],
     quality: 0.85,
-    allowsEditing: true,
+    allowsEditing: !allowVideo,
     aspect: square ? [1, 1] : [16, 9],
+    videoMaxDuration: 60,
   });
   if (result.canceled || !result.assets[0]?.uri) return null;
-  return result.assets[0].uri;
+  const asset = result.assets[0];
+  const kind =
+    asset.type === 'video' || guessMediaKind(asset.uri) === 'video'
+      ? 'video'
+      : 'image';
+  return { uri: asset.uri, kind };
 }
 
 type Props = {
@@ -58,16 +85,25 @@ type Props = {
 };
 
 export function ProfilePanel({ showBack, onBack }: Props) {
-  const insets = useSafeAreaInsets();
+  const { colors: theme } = useAppTheme();
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [gems, setGems] = useState(0);
+  const [ownedCoverIds, setOwnedCoverIds] = useState<CoverId[]>([]);
+  const [coverPickerOpen, setCoverPickerOpen] = useState(false);
+  const [viewer, setViewer] = useState<{
+    items: MediaItem[];
+    index: number;
+  } | null>(null);
   const syncedNameRef = useRef(DEFAULT_PROFILE.displayName);
 
   const reload = useCallback(() => {
-    void loadProfile().then((p) => {
+    void Promise.all([loadProfile(), loadWallet()]).then(([p, w]) => {
       setProfile(p);
       syncedNameRef.current = p.displayName;
+      setGems(w.gems);
+      setOwnedCoverIds(w.ownedCoverIds);
     });
   }, []);
 
@@ -88,39 +124,61 @@ export function ProfilePanel({ showBack, onBack }: Props) {
         syncedNameRef.current = name;
       }
     } catch (e) {
-      Alert.alert('Erro', e instanceof Error ? e.message : 'Falha ao salvar');
+      notifyError('Erro', formatApiError(e, 'Falha ao salvar'));
     } finally {
       setSaving(false);
     }
   };
 
   const onPickAvatar = async () => {
-    const uri = await pickImage(true);
-    if (!uri) return;
-    await persist({ ...profile, avatarUri: uri }, { syncName: false });
+    const picked = await pickMedia({ square: true, allowVideo: false });
+    if (!picked) return;
+    await persist({ ...profile, avatarUri: picked.uri }, { syncName: false });
   };
 
-  const onPickBanner = async () => {
-    const uri = await pickImage(false);
-    if (!uri) return;
-    await persist({ ...profile, bannerUri: uri }, { syncName: false });
+  const applyWallet = (w: WalletState) => {
+    setGems(w.gems);
+    setOwnedCoverIds(w.ownedCoverIds);
+  };
+
+  const onSelectCover = async (cover: ProfileCover) => {
+    const owned = ownedCoverIds.includes(cover.id);
+    if (!owned) {
+      const result = await purchaseCover(cover.id, cover.priceGems);
+      if (!result.ok) {
+        notifyWarning(
+          'Gemas insuficientes',
+          `Esta capa custa ${cover.priceGems} gemas. Você tem ${result.wallet.gems}.`,
+        );
+        return;
+      }
+      applyWallet(result.wallet);
+      if (!result.alreadyOwned) {
+        notifySuccess('Compra efetuada', 'Capa aplicada ao perfil.');
+      }
+    }
+    await persist(
+      { ...profile, bannerCoverId: cover.id, bannerUri: null },
+      { syncName: false },
+    );
+    setCoverPickerOpen(false);
   };
 
   const onAddPhoto = async () => {
     if (profile.gallery.length >= 12) {
-      Alert.alert('Limite', 'Você pode adicionar até 12 fotos.');
+      notifyWarning('Limite', 'Você pode adicionar até 12 itens de mídia.');
       return;
     }
-    const uri = await pickImage(true);
-    if (!uri) return;
+    const picked = await pickMedia({ square: true, allowVideo: true });
+    if (!picked) return;
     await persist(
-      { ...profile, gallery: [...profile.gallery, uri] },
+      { ...profile, gallery: [...profile.gallery, picked.uri] },
       { syncName: false },
     );
   };
 
   const onRemovePhoto = (uri: string) => {
-    Alert.alert('Remover foto', 'Tirar esta foto da galeria?', [
+    Alert.alert('Remover mídia', 'Tirar este item da galeria?', [
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Remover',
@@ -138,8 +196,45 @@ export function ProfilePanel({ showBack, onBack }: Props) {
     ]);
   };
 
+  const galleryItems: MediaItem[] = profile.gallery.map((uri, i) => ({
+    id: `gallery_${i}_${uri}`,
+    kind: guessMediaKind(uri),
+    source: uri,
+  }));
+
+  const openGalleryAt = (uri: string) => {
+    const idx = profile.gallery.indexOf(uri);
+    if (idx >= 0) setViewer({ items: galleryItems, index: idx });
+  };
+
+  const openUri = (uri: string | null) => {
+    if (!uri) return;
+    setViewer({
+      items: [
+        {
+          id: uri,
+          kind: guessMediaKind(uri),
+          source: uri,
+        },
+      ],
+      index: 0,
+    });
+  };
+
+  const onBannerPress = () => {
+    setCoverPickerOpen(true);
+  };
+
+  const onAvatarPress = () => {
+    if (editing || !profile.avatarUri) {
+      void onPickAvatar();
+      return;
+    }
+    openUri(profile.avatarUri);
+  };
+
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, { backgroundColor: theme.bg }]}>
       <ScrollView
         bounces={false}
         contentContainerStyle={{
@@ -147,8 +242,16 @@ export function ProfilePanel({ showBack, onBack }: Props) {
         }}
       >
         {/* Banner */}
-        <Pressable onPress={onPickBanner} style={styles.bannerWrap}>
-          {profile.bannerUri ? (
+        <Pressable
+          onPress={onBannerPress}
+          style={[styles.bannerWrap, { backgroundColor: theme.bg }]}
+        >
+          {getProfileCover(profile.bannerCoverId) ? (
+            <Image
+              source={getProfileCover(profile.bannerCoverId)!.image}
+              style={styles.banner}
+            />
+          ) : profile.bannerUri ? (
             <Image source={{ uri: profile.bannerUri }} style={styles.banner} />
           ) : (
             <LinearGradient
@@ -158,11 +261,11 @@ export function ProfilePanel({ showBack, onBack }: Props) {
               style={styles.banner}
             >
               <Ionicons name="image-outline" size={28} color="#ffffff66" />
-              <Text style={styles.bannerHint}>Toque para adicionar capa</Text>
+              <Text style={styles.bannerHint}>Toque para alterar capa</Text>
             </LinearGradient>
           )}
 
-          <View style={[styles.topBar, { paddingTop: insets.top + 6 }]}>
+          <View style={[styles.topBar, { paddingTop: 6 }]}>
             {showBack ? (
               <Pressable onPress={onBack} hitSlop={12} style={styles.topBtn}>
                 <Ionicons name="chevron-back" size={28} color="#fff" />
@@ -172,16 +275,18 @@ export function ProfilePanel({ showBack, onBack }: Props) {
             )}
             <View style={styles.currency}>
               <Ionicons name="diamond" size={16} color={ACCENT} />
-              <Text style={styles.currencyText}>—</Text>
+              <Text style={styles.currencyText}>{gems}</Text>
             </View>
           </View>
         </Pressable>
 
         {/* Avatar sobreposto */}
         <View style={styles.avatarRow}>
-          <Pressable onPress={onPickAvatar} style={styles.avatarWrap}>
-            <View style={styles.avatarOuter}>
-              <View style={styles.avatarInner}>
+          <Pressable onPress={onAvatarPress} style={styles.avatarWrap}>
+            <View style={[styles.avatarOuter, { backgroundColor: theme.bg }]}>
+              <View
+                style={[styles.avatarInner, { backgroundColor: theme.surface }]}
+              >
                 {profile.avatarUri ? (
                   <Image
                     source={{ uri: profile.avatarUri }}
@@ -194,9 +299,14 @@ export function ProfilePanel({ showBack, onBack }: Props) {
                 )}
               </View>
             </View>
-            <View style={styles.cameraBadge}>
+            <Pressable
+              onPress={() => void onPickAvatar()}
+              style={[styles.cameraBadge, { borderColor: theme.bg }]}
+              hitSlop={8}
+              accessibilityLabel="Trocar foto"
+            >
               <Ionicons name="camera" size={14} color="#fff" />
-            </View>
+            </Pressable>
           </Pressable>
 
           <Pressable
@@ -284,9 +394,9 @@ export function ProfilePanel({ showBack, onBack }: Props) {
                 maxLength={140}
               />
               <View style={styles.linkRow}>
-                <Ionicons name="link" size={16} color={PINK} />
+                <Ionicons name="link" size={16} color={theme.cyan} />
                 <TextInput
-                  style={styles.linkInput}
+                  style={[styles.linkInput, { color: theme.cyan }]}
                   value={profile.link}
                   onChangeText={(link) => setProfile((p) => ({ ...p, link }))}
                   onBlur={() => void persist(profile, { syncName: false })}
@@ -330,10 +440,15 @@ export function ProfilePanel({ showBack, onBack }: Props) {
                 </Text>
               )}
               {profile.link.trim() ? (
-                <View style={styles.linkRow}>
-                  <Ionicons name="link" size={16} color={PINK} />
-                  <Text style={styles.linkText}>{profile.link}</Text>
-                </View>
+                <Pressable
+                  onPress={() => void openExternalUrl(profile.link)}
+                  style={styles.linkRow}
+                >
+                  <Ionicons name="link" size={16} color={theme.cyan} />
+                  <Text style={[styles.linkText, { color: theme.cyan }]}>
+                    {profile.link}
+                  </Text>
+                </Pressable>
               ) : null}
             </>
           )}
@@ -349,34 +464,67 @@ export function ProfilePanel({ showBack, onBack }: Props) {
         {profile.gallery.length === 0 ? (
           <Pressable onPress={onAddPhoto} style={styles.emptyGallery}>
             <Ionicons name="images-outline" size={32} color="#6a6a70" />
-            <Text style={styles.emptyText}>Adicionar fotos</Text>
+            <Text style={styles.emptyText}>Adicionar fotos e vídeos</Text>
           </Pressable>
         ) : (
           <View style={styles.gallery}>
-            {profile.gallery.map((uri) => (
-              <Pressable
-                key={uri}
-                onLongPress={() => onRemovePhoto(uri)}
-                style={styles.thumbWrap}
-              >
-                <Image source={{ uri }} style={styles.thumb} />
-              </Pressable>
-            ))}
+            {profile.gallery.map((uri) => {
+              const isVideo = guessMediaKind(uri) === 'video';
+              return (
+                <Pressable
+                  key={uri}
+                  onPress={() => openGalleryAt(uri)}
+                  onLongPress={() => onRemovePhoto(uri)}
+                  style={[styles.thumbWrap, { backgroundColor: theme.surface }]}
+                >
+                  {isVideo ? (
+                    <View style={[styles.thumb, styles.videoThumb]}>
+                      <Ionicons name="videocam" size={28} color="#fff" />
+                    </View>
+                  ) : (
+                    <Image source={{ uri }} style={styles.thumb} />
+                  )}
+                  {isVideo ? (
+                    <View style={styles.playBadge}>
+                      <Ionicons name="play" size={12} color="#fff" />
+                    </View>
+                  ) : null}
+                </Pressable>
+              );
+            })}
           </View>
         )}
         {profile.gallery.length > 0 ? (
-          <Text style={styles.hint}>Segure uma foto para remover</Text>
+          <Text style={styles.hint}>
+            Toque para abrir · segure para remover
+          </Text>
         ) : null}
       </ScrollView>
+
+      <MediaViewerModal
+        visible={viewer != null}
+        items={viewer?.items ?? []}
+        initialIndex={viewer?.index ?? 0}
+        onClose={() => setViewer(null)}
+      />
+      <CoverPickerModal
+        visible={coverPickerOpen}
+        gems={gems}
+        ownedIds={ownedCoverIds}
+        activeId={(profile.bannerCoverId as CoverId | null) ?? null}
+        onClose={() => setCoverPickerOpen(false)}
+        onSelect={(cover) => void onSelectCover(cover)}
+        avatarUri={profile.avatarUri}
+        displayName={profile.displayName}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: '#14161a' },
+  wrap: { flex: 1 },
   bannerWrap: {
     height: BANNER_H + 24,
-    backgroundColor: '#0c0c10',
   },
   banner: {
     width: '100%',
@@ -426,7 +574,6 @@ const styles = StyleSheet.create({
     borderColor: ACCENT,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#14161a',
     shadowColor: ACCENT,
     shadowOpacity: 0.85,
     shadowRadius: 10,
@@ -440,7 +587,6 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: 'rgba(92,225,255,0.45)',
     overflow: 'hidden',
-    backgroundColor: '#1c1c1e',
   },
   avatarImg: { width: '100%', height: '100%' },
   avatarPlaceholder: {
@@ -459,7 +605,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: '#14161a',
   },
   editBtn: {
     flexDirection: 'row',
@@ -551,13 +696,11 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   linkText: {
-    color: PINK,
     fontSize: 15,
     textDecorationLine: 'underline',
   },
   linkInput: {
     flex: 1,
-    color: PINK,
     fontSize: 15,
     borderBottomWidth: 1,
     borderBottomColor: '#2a2a30',
@@ -596,9 +739,24 @@ const styles = StyleSheet.create({
     width: CELL,
     height: CELL,
     overflow: 'hidden',
-    backgroundColor: '#1c1c1e',
   },
   thumb: { width: '100%', height: '100%' },
+  videoThumb: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#222228',
+  },
+  playBadge: {
+    position: 'absolute',
+    right: 8,
+    bottom: 8,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   emptyGallery: {
     marginHorizontal: 16,
     marginTop: 16,

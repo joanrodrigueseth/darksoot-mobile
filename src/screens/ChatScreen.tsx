@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { Alert, FlatList, StyleSheet, View } from 'react-native';
+import { FlatList, ImageBackground, StyleSheet, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -16,9 +16,13 @@ import { ReplyPanel } from '../components/ReplyPanel';
 import { CyberChatBackground } from '../components/CyberChatBackground';
 import { MessageBubble } from '../components/MessageBubble';
 import { TypingIndicator } from '../components/TypingIndicator';
-import { loadProfile } from '../profile/storage';
 import { setActiveChatContact } from '../chat/messageNotify';
-import { colors } from '../theme/colors';
+import { notifyError } from '../notify/AppNotify';
+import { formatApiError } from '../api/errors';
+import { ensureMinigameAllowed } from '../game/minigameAccess';
+import { getChatTheme, type ChatTheme } from '../themes/catalog';
+import { loadWallet } from '../themes/storage';
+import { useAppTheme } from '../theme/ThemeContext';
 import type { RootStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Chat'>;
@@ -78,10 +82,11 @@ function wait(ms: number, signal?: { cancelled: boolean }) {
 export function ChatScreen({ navigation, route }: Props) {
   const { contactId } = route.params;
   const insets = useSafeAreaInsets();
+  const { colors } = useAppTheme();
   const listRef = useRef<FlatList>(null);
 
   const [name, setName] = useState('...');
-  const [baseStatus, setBaseStatus] = useState('Ativo agora');
+  const [baseStatus, setBaseStatus] = useState('Online agora');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [visibleCount, setVisibleCount] = useState(0);
   const [pendingChoices, setPendingChoices] = useState<StoryChoice[] | null>(
@@ -91,7 +96,8 @@ export function ChatScreen({ navigation, route }: Props) {
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [unlockMinigame, setUnlockMinigame] = useState(false);
-  const [mcAvatarUri, setMcAvatarUri] = useState<string | null>(null);
+  const [chatTheme, setChatTheme] = useState<ChatTheme>(() => getChatTheme('default'));
+
 
   const cancelRef = useRef({ cancelled: false });
   const seenIdsRef = useRef<Set<string>>(new Set());
@@ -168,8 +174,10 @@ export function ChatScreen({ navigation, route }: Props) {
 
       (async () => {
         try {
-          const profile = await loadProfile();
-          if (alive) setMcAvatarUri(profile.avatarUri);
+          const wallet = await loadWallet();
+          if (alive) {
+            setChatTheme(getChatTheme(wallet.activeThemeId));
+          }
 
           seenIdsRef.current = await loadSeenIds(contactId);
           const data = await fetchChat(contactId);
@@ -185,31 +193,20 @@ export function ChatScreen({ navigation, route }: Props) {
             ),
           );
 
+          // Mensagens já recebidas (visíveis na home) entram na hora, sem digitar
           const serverIds = data.messages.map((m) => m.id);
-          const unseen = data.messages.filter(
-            (m) => !seenIdsRef.current.has(m.id),
-          );
-
-          // Já conversou antes: restaura histórico na hora, sem repetir o loop
-          if (loadedOnceRef.current || data.messages.length > 1 || unseen.length === 0) {
-            await markSeen(serverIds);
-            setVisibleCount(data.messages.length);
-            setPendingChoices(data.pendingChoices);
-            setPlaying(false);
-            loadedOnceRef.current = true;
-            scrollEnd();
-            return;
-          }
-
-          // Primeira mensagem da conversa (ex.: só "Oi Mc"): anima
+          await markSeen(serverIds);
+          setVisibleCount(data.messages.length);
+          setPendingChoices(data.pendingChoices);
+          setTyping(false);
+          setPlaying(false);
           loadedOnceRef.current = true;
-          setVisibleCount(0);
-          await playSequence(data.messages, 0, data.pendingChoices);
+          scrollEnd();
         } catch (e) {
           if (alive) {
-            Alert.alert(
+            notifyError(
               'Erro',
-              e instanceof Error ? e.message : 'Falha ao carregar chat',
+              formatApiError(e, 'Falha ao carregar chat'),
             );
           }
         }
@@ -221,7 +218,7 @@ export function ChatScreen({ navigation, route }: Props) {
         playbackGen.current += 1;
         setActiveChatContact(null);
       };
-    }, [contactId, playSequence, markSeen]),
+    }, [contactId, markSeen]),
   );
 
   const yourTurn =
@@ -245,11 +242,14 @@ export function ChatScreen({ navigation, route }: Props) {
   const onSelect = async (choice: StoryChoice) => {
     if (submittingRef.current || busy || playing || typing) return;
     if (!choice?.id) {
-      Alert.alert('Erro', 'Opção inválida (sem id)');
+      notifyError('Erro', 'Opção inválida (sem id)');
       return;
     }
     if (choice.id === 'open_minigame') {
-      navigation.navigate('MinigamePendrive');
+      void (async () => {
+        const ok = await ensureMinigameAllowed();
+        if (ok) navigation.navigate('MinigamePendrive');
+      })();
       return;
     }
     submittingRef.current = true;
@@ -279,9 +279,9 @@ export function ChatScreen({ navigation, route }: Props) {
         navigation.navigate('MinigamePendrive');
       }
     } catch (e) {
-      Alert.alert(
+      notifyError(
         'Erro',
-        e instanceof Error ? e.message : 'Falha ao enviar escolha',
+        formatApiError(e, 'Falha ao enviar escolha'),
       );
       setPendingChoices([choice]);
     } finally {
@@ -291,11 +291,7 @@ export function ChatScreen({ navigation, route }: Props) {
   };
 
   const visible = messages.slice(0, visibleCount);
-  const headerStatus = typing
-    ? 'digitando...'
-    : yourTurn
-      ? 'aguardando sua resposta'
-      : baseStatus;
+  const headerStatus = typing ? 'digitando...' : baseStatus;
 
   const panelChoices: StoryChoice[] = yourTurn
     ? pendingChoices!
@@ -310,17 +306,27 @@ export function ChatScreen({ navigation, route }: Props) {
       : [];
 
   return (
-    <View style={[styles.wrap, { paddingTop: insets.top }]}>
-      <CyberChatBackground />
+    <View style={[styles.wrap, { backgroundColor: colors.bg }]}>
+      {chatTheme.wallpaper ? (
+        <ImageBackground
+          source={chatTheme.wallpaper}
+          style={StyleSheet.absoluteFill}
+          resizeMode="cover"
+        >
+          <View style={styles.wallpaperDim} />
+        </ImageBackground>
+      ) : (
+        <CyberChatBackground />
+      )}
       <ChatHeader
         name={name}
         status={headerStatus}
         contactId={contactId}
+        online={!typing}
         onBack={() => navigation.goBack()}
         onOpenProfile={() =>
           navigation.navigate('CharacterProfile', { contactId })
         }
-        onCall={() => navigation.navigate('Call', { contactId })}
       />
       <FlatList
         ref={listRef}
@@ -333,11 +339,27 @@ export function ChatScreen({ navigation, route }: Props) {
         ]}
         onContentSizeChange={scrollEnd}
         renderItem={({ item, index }) => {
-          const prev = visible[index - 1];
-          const showAvatar = !prev || prev.from !== item.from;
-          return <MessageBubble message={item} showAvatar={showAvatar} mcAvatarUri={mcAvatarUri} />;
+          const next = visible[index + 1];
+          const isGroupEnd = !next || next.from !== item.from;
+          return (
+            <MessageBubble
+              message={item}
+              showAvatar={isGroupEnd}
+              isGroupEnd={isGroupEnd}
+              contactId={contactId}
+              contactName={name}
+              npcBubble={chatTheme.npcBubble}
+              mcBubble={chatTheme.mcBubble}
+              npcText={chatTheme.npcText}
+              mcText={chatTheme.mcText}
+            />
+          );
         }}
-        ListFooterComponent={typing ? <TypingIndicator /> : null}
+        ListFooterComponent={
+          typing ? (
+            <TypingIndicator contactId={contactId} contactName={name} />
+          ) : null
+        }
       />
       {showReplyPanel ? (
         <View style={{ paddingBottom: Math.max(insets.bottom, 0) }}>
@@ -357,7 +379,11 @@ export function ChatScreen({ navigation, route }: Props) {
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: colors.bg },
+  wrap: { flex: 1 },
+  wallpaperDim: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0,0,0,0.22)',
+  },
   list: { paddingTop: 12, flexGrow: 1 },
   listWithInput: { paddingBottom: 28 },
   listWithPanel: { paddingBottom: 88 },

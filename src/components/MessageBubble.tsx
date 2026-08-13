@@ -1,108 +1,150 @@
 import React from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Image, StyleSheet, View } from 'react-native';
 import type { ChatMessage } from '../api/client';
-import { UserAvatar } from './UserAvatar';
-import { colors } from '../theme/colors';
+import { CharacterAvatar } from './CharacterAvatar';
+import { LinkedText } from './LinkedText';
+import { useAppTheme } from '../theme/ThemeContext';
+import { Fonts } from '../theme/fonts';
 
 const notebook = require('../../assets/chat/ruby_notebook.png');
 
-/**
- * Alvo: ~9 mensagens de linha única na área útil do chat.
- * row ≈ lineHeight(26) + padV(14*2) + marginV(5*2) ≈ 64px
- */
+const BUBBLE_R = 22;
+const TAIL_R = 5;
+const AVATAR = 32;
+
 type Props = {
   message: ChatMessage;
   showAvatar: boolean;
-  mcAvatarUri?: string | null;
+  isGroupEnd?: boolean;
+  contactId: string;
+  contactName: string;
+  npcBubble?: string;
+  mcBubble?: string;
+  npcText?: string;
+  mcText?: string;
 };
 
-function NpcAvatar() {
-  return (
-    <View style={styles.npcAvatar}>
-      <Ionicons name="bicycle" size={18} color={colors.textMuted} />
-    </View>
-  );
-}
-
-export function MessageBubble({ message, showAvatar, mcAvatarUri }: Props) {
+export function MessageBubble({
+  message,
+  showAvatar,
+  isGroupEnd = true,
+  contactId,
+  contactName,
+  npcBubble,
+  mcBubble,
+  npcText,
+  mcText,
+}: Props) {
+  const { colors } = useAppTheme();
   const isMc = message.from === 'mc';
+  const bubbleBg = isMc
+    ? (mcBubble ?? colors.bubbleMc)
+    : (npcBubble ?? colors.bubbleNpc);
+  const textColor = isMc
+    ? (mcText ?? colors.text)
+    : (npcText ?? colors.text);
 
   return (
     <View style={[styles.row, isMc ? styles.rowMc : styles.rowNpc]}>
-      {!isMc && (
-        <View style={styles.avatarSlotLeft}>
-          {showAvatar ? <NpcAvatar /> : <View style={styles.avatarSpacer} />}
-        </View>
-      )}
-      <View style={[styles.bubble, isMc ? styles.bubbleMc : styles.bubbleNpc]}>
+      {!isMc ? (
+        <NpcFace
+          visible={showAvatar}
+          contactId={contactId}
+          contactName={contactName}
+        />
+      ) : null}
+      <View
+        style={[
+          styles.bubble,
+          { backgroundColor: bubbleBg },
+          isMc
+            ? {
+                borderBottomRightRadius: isGroupEnd ? TAIL_R : BUBBLE_R,
+              }
+            : {
+                borderBottomLeftRadius: isGroupEnd ? TAIL_R : BUBBLE_R,
+              },
+        ]}
+      >
         {message.kind === 'image' ? (
           <View>
             <Image source={notebook} style={styles.image} resizeMode="cover" />
             {message.caption ? (
-              <Text style={styles.caption}>{message.caption}</Text>
+              <LinkedText
+                text={message.caption}
+                style={[styles.caption, { color: textColor }]}
+              />
             ) : null}
           </View>
         ) : (
-          <Text style={styles.text}>{message.text}</Text>
+          <LinkedText
+            text={message.text ?? ''}
+            style={[styles.text, { color: textColor }]}
+          />
         )}
       </View>
-      {isMc && (
-        <View style={styles.avatarSlotRight}>
-          {showAvatar ? (
-            <UserAvatar
-              uri={mcAvatarUri}
-              size={36}
-              borderColor={colors.accent}
-            />
-          ) : (
-            <View style={styles.avatarSpacer} />
-          )}
-        </View>
-      )}
     </View>
+  );
+}
+
+function NpcFace({
+  visible,
+  contactId,
+  contactName,
+}: {
+  visible: boolean;
+  contactId: string;
+  contactName: string;
+}) {
+  if (!visible) {
+    return <View style={styles.avatarSlot} />;
+  }
+  return (
+    <CharacterAvatar
+      avatarKey={contactId}
+      name={contactName}
+      size={AVATAR}
+    />
   );
 }
 
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    marginVertical: 5,
+    marginVertical: 6,
     paddingHorizontal: 12,
     alignItems: 'flex-end',
+    gap: 8,
   },
   rowNpc: { justifyContent: 'flex-start' },
   rowMc: { justifyContent: 'flex-end' },
-  avatarSlotLeft: { width: 42, marginRight: 8 },
-  avatarSlotRight: { width: 42, marginLeft: 8 },
-  npcAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#222',
-    alignItems: 'center',
-    justifyContent: 'center',
+  avatarSlot: {
+    width: AVATAR,
+    height: AVATAR,
   },
-  avatarSpacer: { width: 36, height: 36 },
   bubble: {
-    maxWidth: '74%',
-    borderRadius: 20,
+    maxWidth: '78%',
+    borderRadius: BUBBLE_R,
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingVertical: 12,
   },
-  bubbleNpc: { backgroundColor: colors.bubbleNpc },
-  bubbleMc: { backgroundColor: colors.bubbleMc },
-  text: { color: colors.text, fontSize: 18, lineHeight: 26 },
+  text: {
+    fontFamily: Fonts.regular,
+    fontSize: 15,
+    lineHeight: 22,
+    letterSpacing: 0.15,
+  },
   image: {
-    width: 240,
-    height: 176,
+    width: 220,
+    height: 160,
     borderRadius: 14,
     backgroundColor: '#111',
   },
   caption: {
-    color: colors.textMuted,
-    fontSize: 14,
+    fontFamily: Fonts.regular,
+    fontSize: 13,
     marginTop: 8,
-    lineHeight: 20,
+    lineHeight: 18,
+    opacity: 0.85,
   },
 });

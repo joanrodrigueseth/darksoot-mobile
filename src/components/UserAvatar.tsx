@@ -1,7 +1,7 @@
 import React from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
+import { useAppTheme } from '../theme/ThemeContext';
 
 type Props = {
   uri?: string | null;
@@ -16,6 +16,7 @@ export function UserAvatar({
   borderColor,
   icon = 'person',
 }: Props) {
+  const { colors } = useAppTheme();
   const radius = size / 2;
   return (
     <View
@@ -25,6 +26,7 @@ export function UserAvatar({
           width: size,
           height: size,
           borderRadius: radius,
+          backgroundColor: colors.surface,
           borderColor: borderColor ?? 'transparent',
           borderWidth: borderColor ? 2 : 0,
         },
@@ -44,7 +46,6 @@ export function UserAvatar({
 
 const styles = StyleSheet.create({
   wrap: {
-    backgroundColor: '#1c1c1e',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',

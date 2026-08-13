@@ -12,10 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { fetchContactProfile, type CharacterProfile } from '../api/client';
 import { playCalling, stopCalling } from '../audio/sounds';
-import {
-  avatarGradient,
-  initialsFromName,
-} from '../characters/assets';
+import { CharacterAvatar } from '../components/CharacterAvatar';
 import type { RootStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Call'>;
@@ -71,10 +68,9 @@ export function CallScreen({ navigation, route }: Props) {
   };
 
   const name = profile?.displayName ?? '…';
-  const colors = avatarGradient(profile?.avatarKey ?? contactId);
 
   return (
-    <View style={[styles.wrap, { paddingTop: insets.top + 24 }]}>
+    <View style={[styles.wrap, { paddingTop: 24 }]}>
       <LinearGradient
         colors={['#0a0c12', '#14161a', '#1a1020']}
         style={StyleSheet.absoluteFill}
@@ -83,17 +79,23 @@ export function CallScreen({ navigation, route }: Props) {
       <Text style={styles.hint}>Ligando…</Text>
 
       <View style={styles.avatarOuter}>
-        <LinearGradient colors={colors} style={styles.avatar}>
-          {profile ? (
-            <Text style={styles.initials}>{initialsFromName(name)}</Text>
-          ) : (
+        {profile ? (
+          <CharacterAvatar
+            avatarKey={profile.avatarKey}
+            name={name}
+            size={142}
+          />
+        ) : (
+          <View style={styles.avatar}>
             <ActivityIndicator color="#fff" />
-          )}
-        </LinearGradient>
+          </View>
+        )}
       </View>
 
       <Text style={styles.name}>{name}</Text>
-      {profile?.phone ? <Text style={styles.phone}>{profile.phone}</Text> : null}
+      {profile?.phone ? (
+        <Text style={styles.phone}>{profile.phone}</Text>
+      ) : null}
 
       <View style={[styles.actions, { paddingBottom: insets.bottom + 36 }]}>
         <Pressable
@@ -136,11 +138,6 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  initials: {
-    color: '#fff',
-    fontSize: 42,
-    fontWeight: '700',
   },
   name: {
     color: '#fff',

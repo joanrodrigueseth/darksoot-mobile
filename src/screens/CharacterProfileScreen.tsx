@@ -1,17 +1,14 @@
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Dimensions,
   Image,
-  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,18 +18,28 @@ import {
   type CharacterProfile,
 } from '../api/client';
 import {
-  avatarGradient,
   bannerGradient,
-  initialsFromName,
+  contactPhone,
+  mediaEntry,
   mediaSource,
 } from '../characters/assets';
-import { colors } from '../theme/colors';
+import { CharacterAvatar } from '../components/CharacterAvatar';
+import {
+  MediaViewerModal,
+  type MediaItem,
+} from '../components/MediaViewerModal';
+import {
+  notifyError,
+  notifyWarning,
+} from '../notify/AppNotify';
+import { formatApiError } from '../api/errors';
+import { openExternalUrl } from '../linking/openExternal';
+import { useAppTheme } from '../theme/ThemeContext';
 import type { RootStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'CharacterProfile'>;
 
 const ACCENT = '#5ce1ff';
-const PINK = '#ff4d9a';
 const { width: WIN_W } = Dimensions.get('window');
 const BANNER_H = 160;
 const AVATAR = 108;
@@ -41,10 +48,11 @@ const CELL = WIN_W / COLS;
 
 export function CharacterProfileScreen({ navigation, route }: Props) {
   const { contactId } = route.params;
-  const insets = useSafeAreaInsets();
+  const { colors, scheme } = useAppTheme();
   const [profile, setProfile] = useState<CharacterProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [mediaTab, setMediaTab] = useState<'grid' | 'link'>('grid');
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -56,9 +64,9 @@ export function CharacterProfileScreen({ navigation, route }: Props) {
         })
         .catch((e) => {
           if (alive) {
-            Alert.alert(
+            notifyError(
               'Erro',
-              e instanceof Error ? e.message : 'Falha ao carregar perfil',
+              formatApiError(e, 'Falha ao carregar perfil'),
             );
           }
         })
@@ -71,25 +79,14 @@ export function CharacterProfileScreen({ navigation, route }: Props) {
     }, [contactId]),
   );
 
-  const openLink = async () => {
+  const openLink = () => {
     if (!profile?.link?.trim()) return;
-    const raw = profile.link.trim();
-    const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-    try {
-      const can = await Linking.canOpenURL(url);
-      if (!can) {
-        Alert.alert('Link', raw);
-        return;
-      }
-      await Linking.openURL(url);
-    } catch {
-      Alert.alert('Link', raw);
-    }
+    void openExternalUrl(profile.link);
   };
 
   const onMessage = () => {
     if (!profile?.unlocked) {
-      Alert.alert('Bloqueado', 'Este contato ainda não está disponível.');
+      notifyWarning('Bloqueado', 'Este contato ainda não está disponível.');
       return;
     }
     const routes = navigation.getState()?.routes ?? [];
@@ -107,7 +104,7 @@ export function CharacterProfileScreen({ navigation, route }: Props) {
 
   const onCall = () => {
     if (!profile?.unlocked) {
-      Alert.alert('Bloqueado', 'Este contato ainda não está disponível.');
+      notifyWarning('Bloqueado', 'Este contato ainda não está disponível.');
       return;
     }
     navigation.navigate('Call', { contactId });
@@ -115,27 +112,46 @@ export function CharacterProfileScreen({ navigation, route }: Props) {
 
   if (loading || !profile) {
     return (
-      <View style={[styles.wrap, styles.center]}>
+      <View style={[styles.wrap, styles.center, { backgroundColor: colors.bg }]}>
         <ActivityIndicator color={ACCENT} />
       </View>
     );
   }
 
-  const initials = initialsFromName(profile.displayName);
   const bannerColors = bannerGradient(profile.bannerKey);
-  const avatarColors = avatarGradient(profile.avatarKey);
+
+  const viewableMedia = profile.mediaKeys.flatMap((key, i) => {
+    const entry = mediaEntry(key);
+    if (!entry) return [];
+    return [
+      {
+        id: `${key}_${i}`,
+        kind: entry.kind,
+        source: entry.source,
+      } satisfies MediaItem,
+    ];
+  });
+
+  const openMediaAtKey = (key: string, indexInGrid: number) => {
+    const entry = mediaEntry(key);
+    if (!entry) return;
+    const viewerIdx = viewableMedia.findIndex(
+      (m) => m.id === `${key}_${indexInGrid}`,
+    );
+    if (viewerIdx >= 0) setViewerIndex(viewerIdx);
+  };
 
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, { backgroundColor: colors.bg }]}>
       <ScrollView bounces={false} contentContainerStyle={{ paddingBottom: 32 }}>
-        <View style={styles.bannerWrap}>
+        <View style={[styles.bannerWrap, { backgroundColor: colors.bg }]}>
           <LinearGradient
             colors={bannerColors}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={styles.banner}
           />
-          <View style={[styles.topBar, { paddingTop: insets.top + 4 }]}>
+          <View style={[styles.topBar, { paddingTop: 4 }]}>
             <Pressable
               onPress={() => navigation.goBack()}
               hitSlop={12}
@@ -147,13 +163,19 @@ export function CharacterProfileScreen({ navigation, route }: Props) {
         </View>
 
         <View style={styles.avatarRow}>
-          <View style={styles.avatarOuter}>
-            <LinearGradient
-              colors={avatarColors}
-              style={styles.avatarInner}
-            >
-              <Text style={styles.initials}>{initials}</Text>
-            </LinearGradient>
+          <View
+            style={[
+              styles.avatarOuter,
+              { borderColor: colors.bg, backgroundColor: colors.bg },
+            ]}
+          >
+            <View style={styles.avatarInner}>
+              <CharacterAvatar
+                avatarKey={profile.avatarKey}
+                name={profile.displayName}
+                size={AVATAR}
+              />
+            </View>
           </View>
 
           <View style={styles.actionIcons}>
@@ -161,41 +183,63 @@ export function CharacterProfileScreen({ navigation, route }: Props) {
               onPress={onMessage}
               style={({ pressed }) => [
                 styles.iconBtn,
+                {
+                  borderColor: colors.border,
+                  backgroundColor: colors.surface,
+                },
                 pressed && styles.pressed,
               ]}
               accessibilityLabel="Mensagem direta"
             >
-              <Ionicons name="chatbubble-outline" size={24} color="#fff" />
+              <Ionicons
+                name="chatbubble-outline"
+                size={24}
+                color={colors.cyan}
+              />
             </Pressable>
             <Pressable
               onPress={onCall}
               style={({ pressed }) => [
                 styles.iconBtn,
+                {
+                  borderColor: colors.border,
+                  backgroundColor: colors.surface,
+                },
                 pressed && styles.pressed,
               ]}
               accessibilityLabel="Ligar"
             >
-              <Ionicons name="call-outline" size={24} color="#fff" />
+              <Ionicons name="call-outline" size={24} color={colors.cyan} />
             </Pressable>
           </View>
         </View>
 
         <View style={styles.info}>
-          <Text style={styles.name}>{profile.displayName}</Text>
-          {profile.phone ? (
-            <Text style={styles.phone}>{profile.phone}</Text>
+          <Text style={[styles.name, { color: colors.text }]}>
+            {profile.displayName}
+          </Text>
+          {contactPhone(profile.id, profile.phone) ? (
+            <Text style={[styles.phone, { color: colors.textMuted }]}>
+              {contactPhone(profile.id, profile.phone)}
+            </Text>
           ) : null}
 
           <View style={styles.badges}>
             {profile.zodiac ? (
-              <View style={styles.badge}>
-                <Text style={styles.badgeSymbol}>{profile.zodiacSymbol}</Text>
-                <Text style={styles.badgeText}>{profile.zodiac}</Text>
+              <View style={[styles.badge, { backgroundColor: colors.surfaceElevated }]}>
+                <Text style={[styles.badgeSymbol, { color: colors.textMuted }]}>
+                  {profile.zodiacSymbol}
+                </Text>
+                <Text style={[styles.badgeText, { color: colors.text }]}>
+                  {profile.zodiac}
+                </Text>
               </View>
             ) : null}
             {profile.pronouns ? (
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>{profile.pronouns}</Text>
+              <View style={[styles.badge, { backgroundColor: colors.surfaceElevated }]}>
+                <Text style={[styles.badgeText, { color: colors.text }]}>
+                  {profile.pronouns}
+                </Text>
               </View>
             ) : null}
             {!profile.unlocked ? (
@@ -207,56 +251,101 @@ export function CharacterProfileScreen({ navigation, route }: Props) {
           </View>
 
           {profile.bio.trim() ? (
-            <Text style={styles.bio}>{profile.bio}</Text>
+            <Text style={[styles.bio, { color: colors.text }]}>{profile.bio}</Text>
           ) : null}
 
           {profile.link.trim() ? (
             <Pressable onPress={openLink} style={styles.linkRow}>
-              <Ionicons name="link" size={16} color={PINK} />
-              <Text style={styles.linkText}>{profile.link}</Text>
+              <Ionicons name="link" size={16} color={colors.cyan} />
+              <Text style={[styles.linkText, { color: colors.cyan }]}>
+                {profile.link}
+              </Text>
             </Pressable>
           ) : null}
         </View>
 
-        <View style={styles.mediaBar}>
-          <Text style={styles.mediaLabel}>MÍDIA</Text>
-          <Pressable onPress={() => setMediaTab('grid')} hitSlop={8}>
-            <Ionicons
-              name="grid"
-              size={20}
-              color={mediaTab === 'grid' ? PINK : '#8e8e93'}
+        <View
+          style={[
+            styles.mediaSection,
+            { borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.mediaLabel, { color: colors.textMuted }]}>
+            MÍDIA
+          </Text>
+          <View style={styles.mediaBar}>
+            <Pressable onPress={() => setMediaTab('grid')} hitSlop={8}>
+              <Ionicons
+                name="grid"
+                size={20}
+                color={mediaTab === 'grid' ? colors.cyan : colors.textMuted}
+              />
+            </Pressable>
+            <View
+              style={[
+                styles.mediaDivider,
+                {
+                  backgroundColor:
+                    scheme === 'light'
+                      ? 'rgba(18, 20, 26, 0.35)'
+                      : 'rgba(255, 255, 255, 0.65)',
+                },
+              ]}
             />
-          </Pressable>
-          <Pressable onPress={() => setMediaTab('link')} hitSlop={8}>
-            <Ionicons
-              name="link"
-              size={20}
-              color={mediaTab === 'link' ? PINK : '#8e8e93'}
-            />
-          </Pressable>
+            <Pressable onPress={() => setMediaTab('link')} hitSlop={8}>
+              <Ionicons
+                name="link"
+                size={20}
+                color={mediaTab === 'link' ? colors.cyan : colors.textMuted}
+              />
+            </Pressable>
+          </View>
         </View>
 
         {mediaTab === 'link' ? (
           <View style={styles.linkTab}>
             {profile.link.trim() ? (
-              <Pressable onPress={openLink} style={styles.linkCard}>
-                <Ionicons name="link" size={18} color={PINK} />
-                <Text style={styles.linkCardText}>{profile.link}</Text>
+              <Pressable
+                onPress={openLink}
+                style={[styles.linkCard, { backgroundColor: colors.surface }]}
+              >
+                <Ionicons name="link" size={18} color={colors.cyan} />
+                <Text style={[styles.linkCardText, { color: colors.cyan }]}>
+                  {profile.link}
+                </Text>
               </Pressable>
             ) : (
-              <Text style={styles.emptyMedia}>Nenhum link</Text>
+              <Text style={[styles.emptyMedia, { color: colors.textMuted }]}>
+                Nenhum link
+              </Text>
             )}
           </View>
         ) : profile.mediaKeys.length === 0 ? (
-          <Text style={styles.emptyMedia}>Sem mídia ainda</Text>
+          <Text style={[styles.emptyMedia, { color: colors.textMuted }]}>
+            Sem mídia ainda
+          </Text>
         ) : (
           <View style={styles.grid}>
             {profile.mediaKeys.map((key, i) => {
               const src = mediaSource(key);
+              const entry = mediaEntry(key);
+              const openable = entry != null;
               return (
-                <View key={`${key}_${i}`} style={styles.cell}>
+                <Pressable
+                  key={`${key}_${i}`}
+                  style={styles.cell}
+                  disabled={!openable}
+                  onPress={() => openMediaAtKey(key, i)}
+                >
                   {src ? (
-                    <Image source={src} style={styles.cellImg} />
+                    <>
+                      <Image source={src} style={styles.cellImg} />
+                      {entry?.kind === 'video' ? (
+                        <View style={styles.playBadge}>
+                          <Ionicons name="play" size={14} color="#fff" />
+                        </View>
+                      ) : null}
+                    </>
                   ) : (
                     <LinearGradient
                       colors={['#1c1c22', '#2a2a34']}
@@ -265,20 +354,27 @@ export function CharacterProfileScreen({ navigation, route }: Props) {
                       <Ionicons name="image-outline" size={28} color="#555" />
                     </LinearGradient>
                   )}
-                </View>
+                </Pressable>
               );
             })}
           </View>
         )}
       </ScrollView>
+
+      <MediaViewerModal
+        visible={viewerIndex != null}
+        items={viewableMedia}
+        initialIndex={viewerIndex ?? 0}
+        onClose={() => setViewerIndex(null)}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: '#14161a' },
+  wrap: { flex: 1 },
   center: { alignItems: 'center', justifyContent: 'center' },
-  bannerWrap: { height: BANNER_H + 20, backgroundColor: '#0c0c10' },
+  bannerWrap: { height: BANNER_H + 20 },
   banner: { width: '100%', height: BANNER_H },
   topBar: {
     position: 'absolute',
@@ -315,17 +411,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  initials: {
-    color: '#fff',
-    fontSize: 34,
-    fontWeight: '700',
-    letterSpacing: 1,
-  },
   actionIcons: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
     marginBottom: 10,
+    marginTop: 32,
     paddingRight: 4,
   },
   iconBtn: {
@@ -333,20 +424,17 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 22,
     borderWidth: 1.5,
-    borderColor: '#3a3a40',
     alignItems: 'center',
     justifyContent: 'center',
   },
   pressed: { opacity: 0.65 },
   info: { paddingHorizontal: 18, paddingTop: 14 },
   name: {
-    color: '#fff',
     fontSize: 30,
     fontWeight: '300',
     letterSpacing: 0.3,
   },
   phone: {
-    color: '#8e8e93',
     fontSize: 15,
     marginTop: 6,
   },
@@ -360,16 +448,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#2a2a30',
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 16,
   },
   lockedBadge: { backgroundColor: '#3a2030' },
-  badgeSymbol: { color: '#c8c8cc', fontSize: 13 },
-  badgeText: { color: '#e8e8ec', fontSize: 13, fontWeight: '500' },
+  badgeSymbol: { fontSize: 13 },
+  badgeText: { fontSize: 13, fontWeight: '500', color: '#e8e8ec' },
   bio: {
-    color: '#e8e8ec',
     fontSize: 15,
     lineHeight: 22,
     marginTop: 14,
@@ -381,27 +467,37 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   linkText: {
-    color: PINK,
     fontSize: 15,
     textDecorationLine: 'underline',
   },
-  mediaBar: {
-    marginTop: 22,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
+  mediaSection: {
+    marginTop: 10,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: '#2a2a32',
-    gap: 18,
   },
   mediaLabel: {
-    flex: 1,
     color: '#9a9aa0',
     fontSize: 13,
     fontWeight: '400',
     letterSpacing: 2,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 4,
+  },
+  mediaBar: {
+    paddingHorizontal: 64,
+    paddingBottom: 16,
+    paddingTop: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  mediaDivider: {
+    width: 2,
+    height: 28,
+    alignSelf: 'center',
+    borderRadius: 1,
   },
   grid: {
     flexDirection: 'row',
@@ -415,6 +511,17 @@ const styles = StyleSheet.create({
   cellImg: {
     width: '100%',
     height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playBadge: {
+    position: 'absolute',
+    right: 8,
+    bottom: 8,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(0,0,0,0.55)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -433,5 +540,5 @@ const styles = StyleSheet.create({
     padding: 14,
     borderRadius: 12,
   },
-  linkCardText: { color: PINK, fontSize: 15, flex: 1 },
+  linkCardText: { fontSize: 15, flex: 1 },
 });

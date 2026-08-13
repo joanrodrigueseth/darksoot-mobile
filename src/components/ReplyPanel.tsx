@@ -3,6 +3,7 @@ import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-nativ
 import type { StoryChoice } from '../api/client';
 import { loadProfile } from '../profile/storage';
 import { UserAvatar } from './UserAvatar';
+import { Fonts } from '../theme/fonts';
 
 type Props = {
   choices: StoryChoice[];
@@ -177,8 +178,9 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.5 },
   label: {
     color: '#1a1a1a',
-    fontSize: 18,
-    lineHeight: 26,
+    fontFamily: Fonts.regular,
+    fontSize: 16,
+    lineHeight: 24,
     textAlign: 'center',
   },
 });

@@ -1,66 +1,73 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, Image, StyleSheet, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { useEventListener } from 'expo';
+import { useFonts, Raleway_300Light_Italic } from '@expo-google-fonts/raleway';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/types';
 
-const logo = require('../../assets/bluegems-studios.png');
-const STUDIO_MS = 2400;
+const studioVideo = require('../../assets/videos/studiobluegems.mp4');
+
+const DISCLAIMER =
+  'Todo o conteúdo desta história é fictício. Personagens, lugares e acontecimentos nasceram da imaginação da autora ou são utilizados puramente para fins narrativos. Semelhanças com a realidade, pessoas ou eventos são mera coincidência.';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Boot'>;
 
-/** Splash 1: logo do estúdio → Title */
+/** Splash 1: vídeo Bluegems Studios + aviso legal → Title */
 export function BootScreen({ navigation }: Props) {
-  const opacity = useRef(new Animated.Value(0)).current;
-  const pulse = useRef(new Animated.Value(0.92)).current;
-  const aliveRef = useRef(true);
+  const insets = useSafeAreaInsets();
+  const finishedRef = useRef(false);
+  const [fontsLoaded] = useFonts({ Raleway_300Light_Italic });
+
+  const player = useVideoPlayer(studioVideo, (p) => {
+    p.loop = false;
+    p.muted = false;
+    p.play();
+  });
+
+  const goTitle = () => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    navigation.replace('Title');
+  };
+
+  useEventListener(player, 'playToEnd', goTitle);
 
   useEffect(() => {
-    aliveRef.current = true;
-    Animated.timing(opacity, {
-      toValue: 1,
-      duration: 700,
-      useNativeDriver: true,
-    }).start();
-
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, {
-          toValue: 1,
-          duration: 1100,
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulse, {
-          toValue: 0.92,
-          duration: 1100,
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    loop.start();
-
-    const t = setTimeout(() => {
-      if (!aliveRef.current) return;
-      Animated.timing(opacity, {
-        toValue: 0,
-        duration: 450,
-        useNativeDriver: true,
-      }).start(() => {
-        if (aliveRef.current) navigation.replace('Title');
-      });
-    }, STUDIO_MS);
-
-    return () => {
-      aliveRef.current = false;
-      loop.stop();
-      clearTimeout(t);
-    };
-  }, [navigation, opacity, pulse]);
+    // Fallback se o evento de fim não disparar
+    const t = setTimeout(goTitle, 5500);
+    return () => clearTimeout(t);
+  }, []);
 
   return (
     <View style={styles.wrap}>
-      <Animated.View style={{ opacity, transform: [{ scale: pulse }] }}>
-        <Image source={logo} style={styles.logo} resizeMode="contain" />
-      </Animated.View>
+      <View style={styles.videoFrame}>
+        <VideoView
+          style={styles.video}
+          player={player}
+          contentFit="contain"
+          nativeControls={false}
+          allowsPictureInPicture={false}
+        />
+      </View>
+
+      <View
+        style={[
+          styles.disclaimerWrap,
+          { paddingBottom: Math.max(insets.bottom, 20) + 48 },
+        ]}
+        pointerEvents="none"
+      >
+        <Text
+          style={[
+            styles.disclaimerText,
+            fontsLoaded && { fontFamily: 'Raleway_300Light_Italic' },
+          ]}
+        >
+          {DISCLAIMER}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -71,11 +78,31 @@ const styles = StyleSheet.create({
     backgroundColor: '#000000',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 28,
   },
-  logo: {
-    width: 300,
-    height: 300,
-    maxWidth: '100%',
+  videoFrame: {
+    width: '72%',
+    aspectRatio: 9 / 16,
+    maxHeight: '58%',
+  },
+  video: {
+    width: '100%',
+    height: '100%',
+  },
+  disclaimerWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 28,
+    alignItems: 'center',
+  },
+  disclaimerText: {
+    color: '#ffffff',
+    fontSize: 12,
+    lineHeight: 17,
+    textAlign: 'center',
+    fontStyle: 'italic',
+    fontWeight: '300',
+    maxWidth: 420,
   },
 });

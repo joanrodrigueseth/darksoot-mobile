@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Alert,
+  ActivityIndicator,
   Animated,
   Dimensions,
   Easing,
@@ -19,8 +19,11 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { completePendrive } from '../api/client';
+import { formatApiError } from '../api/errors';
 import { playGameOver, stopGameOver } from '../audio/sounds';
 import { notifyNewMessages } from '../chat/messageNotify';
+import { notifyError, notifySuccess } from '../notify/AppNotify';
+import { ensureMinigameAllowed } from '../game/minigameAccess';
 import { BinaryRainBackground } from '../components/BinaryRainBackground';
 import { gemSource } from '../game/gems';
 import {
@@ -48,7 +51,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'MinigamePendrive'>;
 type FloatScore = { id: number; text: string; anim: Animated.Value };
 
 const { width: WIN_W, height: WIN_H } = Dimensions.get('window');
-/** Quase full-bleed; pedras grandes como na referência XPAL */
+/** Quase full-bleed; pedras grandes como na referência */
 const SIDE_PAD = 8;
 const GUTTER = 2;
 
@@ -109,6 +112,24 @@ const EFFECT_HINT: Record<string, string> = {
 
 export function MinigameScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
+  const [gateOk, setGateOk] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const ok = await ensureMinigameAllowed();
+      if (!alive) return;
+      if (!ok) {
+        if (navigation.canGoBack()) navigation.goBack();
+        else navigation.replace('Inbox');
+        return;
+      }
+      setGateOk(true);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [navigation]);
 
   // Tabuleiro o maior possível: ~largura total, limitado pela altura útil
   const headerBlock = 70;
@@ -116,7 +137,7 @@ export function MinigameScreen({ navigation }: Props) {
   const hintBlock = 28;
   const availableH =
     WIN_H -
-    insets.top -
+    Math.max(insets.top, 28) -
     insets.bottom -
     headerBlock -
     footerBlock -
@@ -257,15 +278,14 @@ export function MinigameScreen({ navigation }: Props) {
       if (unlocked > 0) {
         notifyNewMessages('lowe', unlocked);
       }
-      Alert.alert('DECRYPT OK', 'Pendrive descriptografado.', [
-        {
-          text: 'Voltar ao chat',
-          onPress: () => navigation.replace('Chat', { contactId: 'lowe' }),
-        },
-      ]);
+      notifySuccess('DECRYPT OK', 'Pendrive descriptografado.');
+      navigation.replace('Chat', { contactId: 'lowe' });
     } catch (e) {
       finishingRef.current = false;
-      Alert.alert('Erro', e instanceof Error ? e.message : 'Falha ao salvar');
+      notifyError(
+        'Erro',
+        formatApiError(e, 'Não foi possível salvar o progresso do minigame.'),
+      );
       setBusy(false);
       setWon(false);
     }
@@ -594,8 +614,16 @@ export function MinigameScreen({ navigation }: Props) {
   const pad = GUTTER / 2;
   const progressPct = Math.min(100, Math.round((score / SCORE_TARGET) * 100));
 
+  if (!gateOk) {
+    return (
+      <View style={[styles.wrap, styles.gateCenter]}>
+        <ActivityIndicator color="#5ce1ff" size="large" />
+      </View>
+    );
+  }
+
   return (
-    <View style={[styles.wrap, { paddingTop: insets.top + 6 }]}>
+    <View style={[styles.wrap, { paddingTop: 6 }]}>
       <BinaryRainBackground />
 
       {/* Header no estilo da referência: voltar | decrypt | jogada */}
@@ -835,6 +863,7 @@ export function MinigameScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   wrap: { flex: 1, backgroundColor: '#0a0a0c' },
+  gateCenter: { alignItems: 'center', justifyContent: 'center' },
   top: {
     flexDirection: 'row',
     alignItems: 'center',

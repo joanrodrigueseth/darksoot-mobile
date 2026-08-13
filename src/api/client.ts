@@ -1,5 +1,7 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
+import { contactPhone } from '../characters/assets';
+import { formatHttpError } from './errors';
 
 /**
  * Android emulator: localhost is the emulator itself → use 10.0.2.2
@@ -29,6 +31,7 @@ export type Contact = {
   name: string;
   status: string;
   avatarKey: string;
+  phone?: string;
   unlocked: boolean;
   unread: number;
   lastMessage: string;
@@ -97,7 +100,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, { ...init, headers });
   if (!res.ok) {
     const body = await res.text();
-    throw new Error(`${res.status}: ${body}`);
+    throw new Error(formatHttpError(res.status, body));
   }
   return res.json() as Promise<T>;
 }
@@ -142,13 +145,25 @@ export async function updateDisplayName(displayName: string) {
 }
 
 export async function fetchContacts() {
-  return request<{ contacts: Contact[] }>('/contacts');
+  const data = await request<{ contacts: Contact[] }>('/contacts');
+  return {
+    contacts: data.contacts.map((c) => ({
+      ...c,
+      phone: contactPhone(c.id, c.phone ?? ''),
+    })),
+  };
 }
 
 export async function fetchContactProfile(contactId: string) {
-  return request<{ profile: CharacterProfile }>(
+  const data = await request<{ profile: CharacterProfile }>(
     `/contacts/${contactId}/profile`,
   );
+  return {
+    profile: {
+      ...data.profile,
+      phone: contactPhone(contactId, data.profile.phone),
+    },
+  };
 }
 
 /** Apaga só o histórico de mensagens já vistas no aparelho. */
@@ -179,6 +194,28 @@ export async function resetEpisode() {
   const contacts = await fetchContacts();
   await clearLocalSeen(contacts.contacts.map((c) => c.id));
   return data;
+}
+
+export type Chapter1Progress = {
+  chapter: {
+    id: string;
+    title: string;
+    status: string;
+    currentNodeId?: string | null;
+    flags: Record<string, unknown>;
+  };
+  minigame: {
+    gameId: string;
+    score: number;
+    completed: boolean;
+    available: boolean;
+    objective: string | null;
+  };
+};
+
+/** Progresso do Capítulo 1 + se o minigame está liberado agora. */
+export async function fetchChapter1(): Promise<Chapter1Progress> {
+  return request<Chapter1Progress>('/chapters/1');
 }
 
 /** Reinicia toda a história no servidor (mantém conta/perfil). */
