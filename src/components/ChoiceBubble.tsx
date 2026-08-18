@@ -2,6 +2,8 @@ import React, { useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { StoryChoice } from '../api/client';
 import { colors } from '../theme/colors';
+import { useI18n } from '../i18n/I18nContext';
+import { translateStory } from '../i18n/translate';
 
 type Props = {
   choices: StoryChoice[];
@@ -15,10 +17,11 @@ function cleanLabel(label: string): string {
 
 export function ChoiceBubble({ choices, onSelect, disabled }: Props) {
   const locked = useRef(false);
+  const { t } = useI18n();
 
   return (
     <View style={styles.wrap}>
-      <Text style={styles.hint}>Escolha uma resposta</Text>
+      <Text style={styles.hint}>{t('chat.choose').replace('…', '')}</Text>
       {choices.map((c) => (
         <Pressable
           key={c.id}
@@ -38,7 +41,9 @@ export function ChoiceBubble({ choices, onSelect, disabled }: Props) {
             disabled && styles.disabled,
           ]}
         >
-          <Text style={styles.label}>{cleanLabel(c.label)}</Text>
+          <Text style={styles.label}>
+            {translateStory(cleanLabel(c.label))}
+          </Text>
         </Pressable>
       ))}
     </View>

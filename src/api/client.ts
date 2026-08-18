@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { contactPhone } from '../characters/assets';
+import { CONTACT_MEDIA_KEYS, contactPhone } from '../characters/assets';
 import { formatHttpError } from './errors';
 
 /**
@@ -69,6 +69,8 @@ export type StoryChoice = {
   id: string;
   label: string;
   next: string;
+  premium?: boolean;
+  priceGems?: number;
 };
 
 export type ChatEvent =
@@ -144,14 +146,34 @@ export async function updateDisplayName(displayName: string) {
   });
 }
 
+const LOCAL_UNLOCKED = new Set(['lowe', 'liv']);
+
+function mergeLocalContacts(contacts: Contact[]): Contact[] {
+  const list = contacts.map((c) => ({
+    ...c,
+    unlocked: Boolean(c.unlocked) || LOCAL_UNLOCKED.has(c.id),
+    phone: contactPhone(c.id, c.phone ?? ''),
+  }));
+  if (!list.some((c) => c.id === 'liv')) {
+    const liv: Contact = {
+      id: 'liv',
+      name: 'Liv',
+      status: 'Online agora',
+      avatarKey: 'liv',
+      phone: contactPhone('liv'),
+      unlocked: true,
+      unread: 0,
+      lastMessage: 'Nova conversa',
+    };
+    const afterLowe = list.findIndex((c) => c.id === 'lowe');
+    list.splice(afterLowe >= 0 ? afterLowe + 1 : list.length, 0, liv);
+  }
+  return list;
+}
+
 export async function fetchContacts() {
   const data = await request<{ contacts: Contact[] }>('/contacts');
-  return {
-    contacts: data.contacts.map((c) => ({
-      ...c,
-      phone: contactPhone(c.id, c.phone ?? ''),
-    })),
-  };
+  return { contacts: mergeLocalContacts(data.contacts) };
 }
 
 export async function fetchContactProfile(contactId: string) {
@@ -162,25 +184,51 @@ export async function fetchContactProfile(contactId: string) {
     profile: {
       ...data.profile,
       phone: contactPhone(contactId, data.profile.phone),
+      mediaKeys:
+        data.profile.unlocked && CONTACT_MEDIA_KEYS[contactId]
+          ? [...CONTACT_MEDIA_KEYS[contactId]]
+          : data.profile.mediaKeys.filter((k) => k !== 'ruby_notebook'),
+      bannerKey: contactId === 'lowe' ? 'cover_20' : data.profile.bannerKey,
+      link:
+        contactId === 'lowe' || /findruby\.local/i.test(data.profile.link ?? '')
+          ? ''
+          : data.profile.link,
     },
   };
 }
 
 /** Apaga só o histórico de mensagens já vistas no aparelho. */
 export async function clearLocalSeen(contactIds: string[]) {
+  const { cancelAllDeliveries, clearAllUnreads } = await import('../chat/delivery');
+  const { clearChatCaches } = await import('../chat/cache');
+  cancelAllDeliveries();
+  await clearAllUnreads(contactIds);
+  await clearChatCaches(contactIds);
   await Promise.all(
-    contactIds.map((id) => SecureStore.deleteItemAsync(`darksoot_seen_${id}`)),
+    contactIds.map((id) =>
+      Promise.all([
+        SecureStore.deleteItemAsync(`darksoot_seen_${id}`),
+        SecureStore.deleteItemAsync(`darksoot_unread_${id}`),
+      ]),
+    ),
   );
 }
 
 /** Apaga sessão e histórico visto no aparelho (progresso volta do zero). */
 export async function resetLocalProgress(contactIds: string[]) {
+  const { cancelAllDeliveries } = await import('../chat/delivery');
+  const { clearChatCaches } = await import('../chat/cache');
+  cancelAllDeliveries();
+  await clearChatCaches(contactIds);
   tokenCache = null;
   await Promise.all([
     SecureStore.deleteItemAsync('darksoot_token'),
     SecureStore.deleteItemAsync('darksoot_device'),
     ...contactIds.map((id) =>
-      SecureStore.deleteItemAsync(`darksoot_seen_${id}`),
+      Promise.all([
+        SecureStore.deleteItemAsync(`darksoot_seen_${id}`),
+        SecureStore.deleteItemAsync(`darksoot_unread_${id}`),
+      ]),
     ),
   ]);
 }

@@ -4,7 +4,7 @@ import { CharacterAvatar } from './CharacterAvatar';
 import { useAppTheme } from '../theme/ThemeContext';
 
 const BUBBLE_R = 22;
-const AVATAR = 32;
+const AVATAR = 40;
 
 type Props = {
   contactId: string;

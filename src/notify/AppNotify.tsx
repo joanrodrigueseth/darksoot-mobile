@@ -9,13 +9,17 @@ import React, {
 } from 'react';
 import {
   Animated,
-  Pressable,
+  PanResponder,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { BlurTargetView, BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
-import { useAppTheme } from '../theme/ThemeContext';
+import { playNotification } from '../audio/sounds';
+import { CharacterAvatar } from '../components/CharacterAvatar';
+import { useAppStatusBarHeight } from '../components/AppStatusBar';
+import { Fonts } from '../theme/fonts';
 
 export type NotifyVariant = 'success' | 'error' | 'warning' | 'info';
 
@@ -23,9 +27,14 @@ export type NotifyOptions = {
   title: string;
   message?: string;
   variant?: NotifyVariant;
-  /** Auto-dismiss ms. Default 2800. Use 0 to keep until tap. */
+  /** Auto-hide delay (ms). Default and max: 3000. */
   durationMs?: number;
+  onPress?: () => void;
+  avatarKey?: string;
 };
+
+const DEFAULT_DURATION_MS = 3000;
+const MAX_DURATION_MS = 3000;
 
 type NotifyApi = {
   show: (options: NotifyOptions) => void;
@@ -61,120 +70,212 @@ export const notifyInfo = (title: string, message?: string) =>
 
 const VARIANT: Record<
   NotifyVariant,
-  { icon: keyof typeof Ionicons.glyphMap; color: string; border: string }
+  { icon: keyof typeof Ionicons.glyphMap; accent: string }
 > = {
-  success: {
-    icon: 'checkmark-circle',
-    color: '#4dff88',
-    border: 'rgba(77,255,136,0.45)',
-  },
-  error: {
-    icon: 'close-circle',
-    color: '#ff5c7a',
-    border: 'rgba(255,92,122,0.45)',
-  },
-  warning: {
-    icon: 'warning',
-    color: '#ffc14d',
-    border: 'rgba(255,193,77,0.45)',
-  },
-  info: {
-    icon: 'information-circle',
-    color: '#5ce1ff',
-    border: 'rgba(92,225,255,0.45)',
-  },
+  success: { icon: 'checkmark-circle', accent: '#3EE6A0' },
+  error: { icon: 'close-circle', accent: '#FF6B8A' },
+  warning: { icon: 'alert-circle', accent: '#F5C16C' },
+  info: { icon: 'information-circle', accent: '#5ce1ff' },
 };
 
 function ToastBanner({
   toast,
   onHide,
+  blurTarget,
 }: {
   toast: ToastState;
   onHide: () => void;
+  blurTarget: React.RefObject<View | null>;
 }) {
-  const { colors } = useAppTheme();
   const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(-18)).current;
+  const translateY = useRef(new Animated.Value(-16)).current;
+  const translateX = useRef(new Animated.Value(0)).current;
+  const scale = useRef(new Animated.Value(0.96)).current;
   const variant = toast.variant ?? 'info';
   const meta = VARIANT[variant];
+  const topOffset = useAppStatusBarHeight() + 14;
+  const onHideRef = useRef(onHide);
+  onHideRef.current = onHide;
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+
+  const hideTo = (toX: number, toY: number) => {
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 0,
+        duration: 180,
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateX, {
+        toValue: toX,
+        duration: 180,
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateY, {
+        toValue: toY,
+        duration: 180,
+        useNativeDriver: true,
+      }),
+    ]).start(({ finished }) => {
+      if (finished) onHideRef.current();
+    });
+  };
+
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (_, g) =>
+          Math.abs(g.dx) > 4 || Math.abs(g.dy) > 4,
+        onPanResponderMove: (_, g) => {
+          translateX.setValue(g.dx);
+          translateY.setValue(Math.min(12, g.dy));
+          const dist = Math.max(Math.abs(g.dx), Math.max(0, -g.dy));
+          opacity.setValue(Math.max(0.25, 1 - dist / 220));
+        },
+        onPanResponderRelease: (_, g) => {
+          const swipeSide =
+            Math.abs(g.dx) > 72 || Math.abs(g.vx) > 0.7;
+          const swipeUp = g.dy < -36 || g.vy < -0.65;
+          const tapped =
+            Math.abs(g.dx) < 8 && Math.abs(g.dy) < 8 && Math.abs(g.vx) < 0.2;
+
+          if (swipeSide) {
+            const dir = g.dx === 0 ? (g.vx >= 0 ? 1 : -1) : g.dx > 0 ? 1 : -1;
+            hideTo(dir * 420, 0);
+            return;
+          }
+          if (swipeUp) {
+            hideTo(0, -120);
+            return;
+          }
+          if (tapped && toastRef.current.onPress) {
+            toastRef.current.onPress();
+            hideTo(0, -80);
+            return;
+          }
+          Animated.parallel([
+            Animated.spring(translateX, {
+              toValue: 0,
+              useNativeDriver: true,
+              bounciness: 8,
+            }),
+            Animated.spring(translateY, {
+              toValue: 0,
+              useNativeDriver: true,
+              bounciness: 8,
+            }),
+            Animated.timing(opacity, {
+              toValue: 1,
+              duration: 140,
+              useNativeDriver: true,
+            }),
+          ]).start();
+        },
+        onPanResponderTerminate: () => {
+          Animated.parallel([
+            Animated.spring(translateX, {
+              toValue: 0,
+              useNativeDriver: true,
+              bounciness: 6,
+            }),
+            Animated.spring(translateY, {
+              toValue: 0,
+              useNativeDriver: true,
+              bounciness: 6,
+            }),
+            Animated.timing(opacity, {
+              toValue: 1,
+              duration: 120,
+              useNativeDriver: true,
+            }),
+          ]).start();
+        },
+      }),
+    [opacity, translateX, translateY],
+  );
 
   useEffect(() => {
+    translateX.setValue(0);
     Animated.parallel([
       Animated.timing(opacity, {
         toValue: 1,
-        duration: 220,
+        duration: 240,
         useNativeDriver: true,
       }),
       Animated.spring(translateY, {
         toValue: 0,
+        friction: 9,
+        tension: 90,
+        useNativeDriver: true,
+      }),
+      Animated.spring(scale, {
+        toValue: 1,
         friction: 8,
         tension: 80,
         useNativeDriver: true,
       }),
     ]).start();
 
-    const duration = toast.durationMs ?? 2800;
-    if (duration <= 0) return;
-
-    const t = setTimeout(() => {
-      Animated.parallel([
-        Animated.timing(opacity, {
-          toValue: 0,
-          duration: 180,
-          useNativeDriver: true,
-        }),
-        Animated.timing(translateY, {
-          toValue: -12,
-          duration: 180,
-          useNativeDriver: true,
-        }),
-      ]).start(({ finished }) => {
-        if (finished) onHide();
-      });
-    }, duration);
-
-    return () => clearTimeout(t);
-  }, [toast.id, toast.durationMs, opacity, translateY, onHide]);
+    const ms = Math.min(
+      Math.max(toast.durationMs ?? DEFAULT_DURATION_MS, 0),
+      MAX_DURATION_MS,
+    );
+    const timer = setTimeout(() => hideTo(0, -80), ms);
+    return () => clearTimeout(timer);
+  }, [toast.id, toast.durationMs, opacity, translateY, translateX, scale]);
 
   return (
     <Animated.View
-      pointerEvents="box-none"
+      {...pan.panHandlers}
       style={[
         styles.host,
         {
-          paddingTop: 8,
+          top: topOffset,
           opacity,
-          transform: [{ translateY }],
+          transform: [{ translateX }, { translateY }, { scale }],
         },
       ]}
+      accessibilityRole="alert"
     >
-      <Pressable
-        onPress={onHide}
-        style={({ pressed }) => [
-          styles.card,
-          {
-            borderColor: meta.border,
-            backgroundColor: colors.surface,
-          },
-          pressed && styles.pressed,
-        ]}
-        accessibilityRole="alert"
-      >
-        <Ionicons name={meta.icon} size={22} color={meta.color} />
-        <View style={styles.textCol}>
-          <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>
-            {toast.title}
-          </Text>
-          {toast.message ? (
-            <Text
-              style={[styles.message, { color: colors.textMuted }]}
-              numberOfLines={3}
+      <View style={styles.card}>
+        <BlurView
+          intensity={48}
+          tint="systemThinMaterialLight"
+          blurMethod="dimezisBlurViewSdk31Plus"
+          blurTarget={blurTarget}
+          style={StyleSheet.absoluteFill}
+        />
+        <View pointerEvents="none" style={styles.wash} />
+        <View style={styles.body} pointerEvents="none">
+          {toast.avatarKey ? (
+            <CharacterAvatar
+              avatarKey={toast.avatarKey}
+              name={toast.title}
+              size={46}
+            />
+          ) : (
+            <View
+              style={[
+                styles.iconWrap,
+                { backgroundColor: `${meta.accent}33` },
+              ]}
             >
-              {toast.message}
+              <Ionicons name={meta.icon} size={24} color={meta.accent} />
+            </View>
+          )}
+          <View style={styles.textCol}>
+            <Text style={styles.title} numberOfLines={2}>
+              {toast.title}
             </Text>
-          ) : null}
+            {toast.message ? (
+              <Text style={styles.message} numberOfLines={3}>
+                {toast.message}
+              </Text>
+            ) : null}
+          </View>
         </View>
-      </Pressable>
+      </View>
     </Animated.View>
   );
 }
@@ -182,10 +283,12 @@ function ToastBanner({
 export function AppNotifyProvider({ children }: { children: React.ReactNode }) {
   const [toast, setToast] = useState<ToastState | null>(null);
   const seq = useRef(0);
+  const blurTarget = useRef<View | null>(null);
 
   const show = useCallback((options: NotifyOptions) => {
     seq.current += 1;
     setToast({ ...options, id: seq.current });
+    void playNotification();
   }, []);
 
   const api = useMemo<NotifyApi>(
@@ -208,10 +311,18 @@ export function AppNotifyProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <NotifyContext.Provider value={api}>
-      {children}
-      {toast ? (
-        <ToastBanner toast={toast} onHide={() => setToast(null)} />
-      ) : null}
+      <View style={styles.root}>
+        <BlurTargetView ref={blurTarget} style={styles.root}>
+          {children}
+        </BlurTargetView>
+        {toast ? (
+          <ToastBanner
+            toast={toast}
+            onHide={() => setToast(null)}
+            blurTarget={blurTarget}
+          />
+        ) : null}
+      </View>
     </NotifyContext.Provider>
   );
 }
@@ -225,42 +336,59 @@ export function useNotify(): NotifyApi {
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
   host: {
     position: 'absolute',
-    top: 0,
     left: 0,
     right: 0,
     zIndex: 9999,
     elevation: 9999,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     alignItems: 'center',
   },
   card: {
     width: '100%',
-    maxWidth: 480,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    backgroundColor: '#1a1c22',
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    maxWidth: 440,
+    borderRadius: 26,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.55)',
+    overflow: 'hidden',
     shadowColor: '#000',
-    shadowOpacity: 0.45,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.22,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 10,
   },
-  pressed: { opacity: 0.88 },
-  textCol: { flex: 1, gap: 2 },
+  wash: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(255,255,255,0.38)',
+  },
+  body: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    minHeight: 72,
+  },
+  iconWrap: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textCol: { flex: 1, gap: 3 },
   title: {
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: '700',
+    fontFamily: Fonts.semibold,
+    fontSize: 16,
+    letterSpacing: 0.15,
+    color: '#1c1c1e',
   },
   message: {
-    color: '#b0b0b8',
-    fontSize: 13,
-    lineHeight: 18,
+    fontFamily: Fonts.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: 'rgba(28,28,30,0.62)',
   },
 });

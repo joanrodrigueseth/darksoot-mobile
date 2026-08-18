@@ -13,6 +13,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { fetchContactProfile, type CharacterProfile } from '../api/client';
 import { playCalling, stopCalling } from '../audio/sounds';
 import { CharacterAvatar } from '../components/CharacterAvatar';
+import { useI18n } from '../i18n/I18nContext';
 import type { RootStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Call'>;
@@ -22,6 +23,7 @@ const ACCENT = '#5ce1ff';
 export function CallScreen({ navigation, route }: Props) {
   const { contactId } = route.params;
   const insets = useSafeAreaInsets();
+  const { t } = useI18n();
   const [profile, setProfile] = useState<CharacterProfile | null>(null);
 
   useEffect(() => {
@@ -76,7 +78,7 @@ export function CallScreen({ navigation, route }: Props) {
         style={StyleSheet.absoluteFill}
       />
 
-      <Text style={styles.hint}>Ligando…</Text>
+      <Text style={styles.hint}>{t('call.calling')}</Text>
 
       <View style={styles.avatarOuter}>
         {profile ? (
@@ -101,11 +103,11 @@ export function CallScreen({ navigation, route }: Props) {
         <Pressable
           onPress={hangUp}
           style={({ pressed }) => [styles.hangup, pressed && styles.pressed]}
-          accessibilityLabel="Desligar"
+          accessibilityLabel={t('call.end')}
         >
           <Ionicons name="call" size={32} color="#fff" />
         </Pressable>
-        <Text style={styles.hangupLabel}>Desligar</Text>
+        <Text style={styles.hangupLabel}>{t('call.end')}</Text>
       </View>
     </View>
   );

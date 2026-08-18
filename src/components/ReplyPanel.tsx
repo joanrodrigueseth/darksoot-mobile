@@ -1,13 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import type { StoryChoice } from '../api/client';
 import { loadProfile } from '../profile/storage';
 import { UserAvatar } from './UserAvatar';
 import { Fonts } from '../theme/fonts';
+import { useI18n } from '../i18n/I18nContext';
+import { translateStory } from '../i18n/translate';
+import { playChoiceSpecial, playChoiceSpecial1 } from '../audio/sounds';
+import { refundGems, spendGems } from '../themes/storage';
+import { notifyWarning } from '../notify/AppNotify';
+import { GemIcon } from './GemIcon';
 
 type Props = {
   choices: StoryChoice[];
-  onSelect: (choice: StoryChoice) => void;
+  onSelect: (choice: StoryChoice) => void | Promise<void>;
   disabled?: boolean;
 };
 
@@ -15,9 +22,18 @@ function cleanLabel(label: string): string {
   return label.replace(/^\s*[A-Za-z]\)\s*/, '').trim();
 }
 
+function isPremiumChoice(choice: StoryChoice): boolean {
+  return Boolean(choice.premium) || (choice.priceGems ?? 0) > 0;
+}
+
+function premiumPrice(choice: StoryChoice): number {
+  return choice.priceGems && choice.priceGems > 0 ? choice.priceGems : 15;
+}
+
 /** Painel de respostas no rodapé (estilo Duskwood/Moonvale). */
 export function ReplyPanel({ choices, onSelect, disabled }: Props) {
   const locked = useRef(false);
+  const { t } = useI18n();
   const [avatarUri, setAvatarUri] = useState<string | null>(null);
   const panelOpacity = useRef(new Animated.Value(0)).current;
   const panelTranslate = useRef(new Animated.Value(28)).current;
@@ -28,6 +44,7 @@ export function ReplyPanel({ choices, onSelect, disabled }: Props) {
     () => choices.map((c) => c.id).join('|'),
     [choices],
   );
+  const hasPremium = choices.some(isPremiumChoice);
 
   if (optionAnimsRef.current.length !== choices.length) {
     optionAnimsRef.current = choices.map(
@@ -40,6 +57,7 @@ export function ReplyPanel({ choices, onSelect, disabled }: Props) {
   }, []);
 
   useEffect(() => {
+    if (hasPremium) void playChoiceSpecial();
     panelOpacity.setValue(0);
     panelTranslate.setValue(28);
     avatarScale.setValue(0.85);
@@ -78,7 +96,7 @@ export function ReplyPanel({ choices, onSelect, disabled }: Props) {
     ]);
     anim.start();
     return () => anim.stop();
-  }, [choicesKey, panelOpacity, panelTranslate, avatarScale]);
+  }, [choicesKey, hasPremium, panelOpacity, panelTranslate, avatarScale]);
 
   return (
     <Animated.View
@@ -98,6 +116,8 @@ export function ReplyPanel({ choices, onSelect, disabled }: Props) {
       <View style={styles.panel}>
         {choices.map((c, i) => {
           const anim = optionAnimsRef.current[i];
+          const premium = isPremiumChoice(c);
+          const price = premiumPrice(c);
           return (
             <Animated.View
               key={c.id}
@@ -118,19 +138,59 @@ export function ReplyPanel({ choices, onSelect, disabled }: Props) {
                 onPress={() => {
                   if (locked.current || disabled || !c.id) return;
                   locked.current = true;
-                  onSelect(c);
-                  setTimeout(() => {
-                    locked.current = false;
-                  }, 1500);
+                  void (async () => {
+                    let charged = 0;
+                    try {
+                      if (premium) {
+                        const paid = await spendGems(price);
+                        if (!paid.ok) {
+                          notifyWarning(
+                            t('shop.noGems'),
+                            t('chat.premiumCost', {
+                              price,
+                              gems: paid.wallet.gems,
+                            }),
+                          );
+                          locked.current = false;
+                          return;
+                        }
+                        charged = price;
+                        void playChoiceSpecial1();
+                      }
+                      await Promise.resolve(onSelect(c));
+                    } catch {
+                      if (charged > 0) await refundGems(charged);
+                    } finally {
+                      setTimeout(() => {
+                        locked.current = false;
+                      }, 1500);
+                    }
+                  })();
                 }}
                 style={({ pressed }) => [
                   styles.option,
+                  c.id === 'open_minigame' && styles.special,
+                  premium && styles.premium,
                   i > 0 && styles.optionBorder,
                   pressed && styles.pressed,
                   disabled && styles.disabled,
                 ]}
               >
-                <Text style={styles.label}>{cleanLabel(c.label)}</Text>
+                <Text
+                  style={[
+                    styles.label,
+                    c.id === 'open_minigame' && styles.specialLabel,
+                    premium && styles.premiumLabel,
+                  ]}
+                >
+                  {translateStory(cleanLabel(c.label))}
+                </Text>
+                {premium ? (
+                  <View style={styles.priceChip}>
+                    <GemIcon size={14} />
+                    <Text style={styles.priceText}>{price}</Text>
+                  </View>
+                ) : null}
               </Pressable>
             </Animated.View>
           );
@@ -179,8 +239,37 @@ const styles = StyleSheet.create({
   label: {
     color: '#1a1a1a',
     fontFamily: Fonts.regular,
-    fontSize: 16,
-    lineHeight: 24,
+    fontSize: 18,
+    lineHeight: 26,
     textAlign: 'center',
+  },
+  special: {
+    backgroundColor: 'rgba(92, 225, 255, 0.16)',
+  },
+  specialLabel: {
+    color: '#0a5a70',
+    fontWeight: '700',
+  },
+  premium: {
+    backgroundColor: 'rgba(232, 176, 62, 0.22)',
+  },
+  premiumLabel: {
+    color: '#6a4300',
+    fontFamily: Fonts.semibold,
+  },
+  priceChip: {
+    marginTop: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 12,
+    backgroundColor: 'rgba(138, 90, 0, 0.12)',
+  },
+  priceText: {
+    color: '#8a5a00',
+    fontFamily: Fonts.semibold,
+    fontSize: 13,
   },
 });

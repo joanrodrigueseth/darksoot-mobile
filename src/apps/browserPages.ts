@@ -1,4 +1,4 @@
-/** Story / curated pages for the in-app browser (.local and in-app). */
+import { t } from '../i18n';
 
 export type BrowserPage = {
   host: string;
@@ -99,26 +99,26 @@ export const CURATED_PAGES: BrowserPage[] = [
     title: 'findruby.local',
     url: null,
     html: FINDRUBY_HTML,
-    hint: 'Fórum da história',
+    hint: undefined,
   },
   {
     host: 'soot.local',
     title: 'soot.local',
     url: null,
     html: SOOT_HTML,
-    hint: 'Espelho Darksoot',
+    hint: undefined,
   },
   {
     host: 'example.com',
     title: 'example.com',
     url: 'https://example.com',
-    hint: 'Página de teste',
+    hint: undefined,
   },
   {
     host: 'duckduckgo.com',
     title: 'duckduckgo.com',
     url: 'https://duckduckgo.com',
-    hint: 'Busca',
+    hint: undefined,
   },
 ];
 
@@ -136,7 +136,7 @@ export function resolveBrowserTarget(raw: string): {
       uri: '',
       displayUrl: '',
       blocked: true,
-      reason: 'Digite um endereço',
+      reason: t('browser.emptyUrl'),
     };
   }
 
@@ -166,7 +166,7 @@ export function resolveBrowserTarget(raw: string): {
         uri: '',
         displayUrl: trimmed,
         blocked: true,
-        reason: 'Só http/https são suportados',
+        reason: t('browser.httpOnly'),
       };
     }
 
@@ -183,7 +183,7 @@ export function resolveBrowserTarget(raw: string): {
       uri: '',
       displayUrl: trimmed,
       blocked: true,
-      reason: 'URL inválida',
+      reason: t('browser.badUrl'),
     };
   }
 }

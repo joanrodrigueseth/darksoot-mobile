@@ -1,88 +1,77 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, ImageBackground, StyleSheet, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import * as SecureStore from 'expo-secure-store';
 import {
   fetchChat,
+  fetchContactProfile,
   sendChoice,
+  type CharacterProfile,
   type ChatMessage,
   type StoryChoice,
 } from '../api/client';
 import { ChatHeader } from '../components/ChatHeader';
+import { ChatEmptyProfile } from '../components/ChatEmptyProfile';
 import { ChatInputBar } from '../components/ChatInputBar';
 import { ReplyPanel } from '../components/ReplyPanel';
 import { CyberChatBackground } from '../components/CyberChatBackground';
 import { MessageBubble } from '../components/MessageBubble';
 import { TypingIndicator } from '../components/TypingIndicator';
+import { UnreadCatchupBanner } from '../components/UnreadCatchupBanner';
+import {
+  MediaViewerModal,
+  type MediaItem,
+} from '../components/MediaViewerModal';
+import { mediaEntry, mediaSource } from '../characters/assets';
+import {
+  clearUnread,
+  ensureDelivery,
+  getDelivery,
+  getUnread,
+  lastConsecutiveSeenIndex,
+  loadSeenIds,
+  loadUnread,
+  saveSeenIds,
+  subscribeDelivery,
+  whenDeliveryIdle,
+  type DeliverySnapshot,
+} from '../chat/delivery';
+import { getCachedChat, loadChatCache, saveChatCache } from '../chat/cache';
 import { setActiveChatContact } from '../chat/messageNotify';
 import { notifyError } from '../notify/AppNotify';
 import { formatApiError } from '../api/errors';
 import { ensureMinigameAllowed } from '../game/minigameAccess';
 import { getChatTheme, type ChatTheme } from '../themes/catalog';
-import { loadWallet } from '../themes/storage';
+import { loadWallet, refundGems } from '../themes/storage';
 import { useAppTheme } from '../theme/ThemeContext';
+import { useI18n } from '../i18n/I18nContext';
+import { translateStatus } from '../i18n/translate';
 import type { RootStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Chat'>;
 
-function seenKey(contactId: string) {
-  return `darksoot_seen_${contactId}`;
-}
-
-async function loadSeenIds(contactId: string): Promise<Set<string>> {
-  try {
-    const raw = await SecureStore.getItemAsync(seenKey(contactId));
-    if (!raw) return new Set();
-    const arr = JSON.parse(raw) as string[];
-    return new Set(Array.isArray(arr) ? arr : []);
-  } catch {
-    return new Set();
+function findUnreadStartId(
+  messages: ChatMessage[],
+  deliveredCount: number,
+  unreadNpc: number,
+): string | null {
+  if (unreadNpc <= 0 || deliveredCount <= 0) return null;
+  let left = unreadNpc;
+  for (let i = Math.min(deliveredCount, messages.length) - 1; i >= 0; i--) {
+    if (messages[i].from === 'npc') {
+      left -= 1;
+      if (left === 0) return messages[i].id;
+    }
   }
-}
-
-async function saveSeenIds(contactId: string, ids: Set<string>) {
-  try {
-    await SecureStore.setItemAsync(
-      seenKey(contactId),
-      JSON.stringify([...ids]),
-    );
-  } catch {
-    // ignore
-  }
-}
-
-export function typingDelayMs(msg: ChatMessage): number {
-  if (msg.delayMs != null) return clamp(msg.delayMs, 400, 4500);
-  if (msg.kind === 'image') return 1400;
-  const len = (msg.text ?? '').length;
-  return clamp(650 + len * 38, 800, 4200);
-}
-
-function clamp(n: number, min: number, max: number) {
-  return Math.max(min, Math.min(max, n));
-}
-
-function wait(ms: number, signal?: { cancelled: boolean }) {
-  return new Promise<void>((resolve) => {
-    const t = setTimeout(resolve, ms);
-    if (!signal) return;
-    const iv = setInterval(() => {
-      if (signal.cancelled) {
-        clearTimeout(t);
-        clearInterval(iv);
-        resolve();
-      }
-    }, 40);
-    setTimeout(() => clearInterval(iv), ms + 20);
-  });
+  return null;
 }
 
 export function ChatScreen({ navigation, route }: Props) {
   const { contactId } = route.params;
   const insets = useSafeAreaInsets();
   const { colors } = useAppTheme();
+  const { t } = useI18n();
   const listRef = useRef<FlatList>(null);
 
   const [name, setName] = useState('...');
@@ -97,80 +86,111 @@ export function ChatScreen({ navigation, route }: Props) {
   const [busy, setBusy] = useState(false);
   const [unlockMinigame, setUnlockMinigame] = useState(false);
   const [chatTheme, setChatTheme] = useState<ChatTheme>(() => getChatTheme('default'));
+  const [unreadNotice, setUnreadNotice] = useState(0);
+  const [unreadStartId, setUnreadStartId] = useState<string | null>(null);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const [profile, setProfile] = useState<CharacterProfile | null>(null);
+  const [chatReady, setChatReady] = useState(false);
 
-
-  const cancelRef = useRef({ cancelled: false });
-  const seenIdsRef = useRef<Set<string>>(new Set());
-  const playbackGen = useRef(0);
+  const leftChatRef = useRef(false);
   const submittingRef = useRef(false);
-  const loadedOnceRef = useRef(false);
+  const followEndRef = useRef(true);
+  const scrolledToUnreadRef = useRef<string | null>(null);
 
   const scrollEnd = () => {
+    if (!followEndRef.current) return;
     requestAnimationFrame(() =>
       listRef.current?.scrollToEnd({ animated: true }),
     );
   };
 
-  const markSeen = useCallback(
-    async (ids: string[]) => {
-      for (const id of ids) seenIdsRef.current.add(id);
-      await saveSeenIds(contactId, seenIdsRef.current);
-    },
-    [contactId],
-  );
+  const applySnap = useCallback((snap: DeliverySnapshot | null) => {
+    if (!snap) return;
+    setVisibleCount(Math.max(0, snap.deliveredCount));
+    setTyping(snap.typing);
+    setPlaying(snap.running);
+    setPendingChoices(snap.running ? null : snap.pendingChoices);
+    scrollEnd();
+  }, []);
 
-  const playSequence = useCallback(
-    async (
-      all: ChatMessage[],
-      startFrom: number,
-      choicesAfter: StoryChoice[] | null,
-    ) => {
-      const gen = ++playbackGen.current;
-      setPlaying(true);
-      setPendingChoices(null);
-      setTyping(false);
+  useEffect(() => {
+    return subscribeDelivery(() => applySnap(getDelivery(contactId)));
+  }, [contactId, applySnap]);
 
-      for (let i = startFrom; i < all.length; i++) {
-        if (cancelRef.current.cancelled || gen !== playbackGen.current) return;
-        const msg = all[i];
-        if (seenIdsRef.current.has(msg.id)) {
-          setVisibleCount(i + 1);
-          continue;
-        }
-
-        if (msg.from === 'npc') {
-          setTyping(true);
-          scrollEnd();
-          await wait(typingDelayMs(msg), cancelRef.current);
-          if (cancelRef.current.cancelled || gen !== playbackGen.current) return;
-          setTyping(false);
-          seenIdsRef.current.add(msg.id);
-          setVisibleCount(i + 1);
-          scrollEnd();
-          await wait(260, cancelRef.current);
-        } else {
-          seenIdsRef.current.add(msg.id);
-          setVisibleCount(i + 1);
-          scrollEnd();
-          await wait(220, cancelRef.current);
-        }
+  const applyLocal = useCallback(
+    (opts: {
+      name: string;
+      status?: string;
+      messages: ChatMessage[];
+      lastIdx: number;
+      pending: StoryChoice[] | null;
+      flags?: Record<string, boolean>;
+    }) => {
+      setName(opts.name);
+      if (opts.status) setBaseStatus(opts.status);
+      setMessages(opts.messages);
+      if (opts.flags) {
+        setUnlockMinigame(
+          Boolean(
+            opts.flags.unlock_pendrive_match3 &&
+              !opts.flags.pendrive_decrypted,
+          ),
+        );
       }
-
-      if (cancelRef.current.cancelled || gen !== playbackGen.current) return;
-      await saveSeenIds(contactId, seenIdsRef.current);
-      setTyping(false);
-      setPlaying(false);
-      setPendingChoices(choicesAfter);
-      scrollEnd();
+      ensureDelivery({
+        contactId,
+        name: opts.name,
+        messages: opts.messages,
+        lastDeliveredIndex: opts.lastIdx,
+        pendingChoices: opts.pending,
+      });
+      applySnap(getDelivery(contactId));
     },
-    [contactId],
+    [contactId, applySnap],
   );
 
   useFocusEffect(
     useCallback(() => {
-      cancelRef.current = { cancelled: false };
+      leftChatRef.current = false;
       setActiveChatContact(contactId);
+      setChatReady(false);
+      setProfile(null);
       let alive = true;
+
+      const cachedUnread = getUnread(contactId);
+      setUnreadNotice(cachedUnread);
+      setUnreadStartId(null);
+      followEndRef.current = cachedUnread <= 0;
+      scrolledToUnreadRef.current = null;
+
+      void (async () => {
+        const n = await loadUnread(contactId);
+        if (!alive) return;
+        setUnreadNotice(n);
+        if (n !== cachedUnread) setUnreadStartId(null);
+        followEndRef.current = n <= 0;
+        await clearUnread(contactId);
+      })();
+
+      const live = getDelivery(contactId);
+      const mem = getCachedChat(contactId);
+      if (live) {
+        applyLocal({
+          name: live.name,
+          messages: live.messages,
+          lastIdx: live.deliveredCount - 1,
+          pending: live.pendingChoices,
+        });
+      } else if (mem) {
+        applyLocal({
+          name: mem.name,
+          status: mem.status || undefined,
+          messages: mem.messages,
+          lastIdx: mem.deliveredIndex,
+          pending: mem.pendingChoices,
+          flags: mem.flags,
+        });
+      }
 
       (async () => {
         try {
@@ -179,46 +199,73 @@ export function ChatScreen({ navigation, route }: Props) {
             setChatTheme(getChatTheme(wallet.activeThemeId));
           }
 
-          seenIdsRef.current = await loadSeenIds(contactId);
-          const data = await fetchChat(contactId);
-          if (!alive || cancelRef.current.cancelled) return;
+          const cached = mem ?? (await loadChatCache(contactId));
+          if (!alive) return;
+          if (!live && cached && !mem) {
+            applyLocal({
+              name: cached.name,
+              status: cached.status || undefined,
+              messages: cached.messages,
+              lastIdx: cached.deliveredIndex,
+              pending: cached.pendingChoices,
+              flags: cached.flags,
+            });
+          }
 
-          setName(data.contact.name);
-          setBaseStatus(data.contact.status);
-          setMessages(data.messages);
-          setUnlockMinigame(
-            Boolean(
-              data.flags.unlock_pendrive_match3 &&
-                !data.flags.pendrive_decrypted,
-            ),
+          const [seen, data] = await Promise.all([
+            loadSeenIds(contactId),
+            fetchChat(contactId),
+            fetchContactProfile(contactId)
+              .then((p) => {
+                if (alive) setProfile(p.profile);
+              })
+              .catch(() => undefined),
+          ]);
+          if (!alive) return;
+
+          const liveNow = getDelivery(contactId);
+          const lastIdx = Math.max(
+            liveNow ? liveNow.deliveredCount - 1 : -1,
+            cached?.deliveredIndex ?? -1,
+            lastConsecutiveSeenIndex(data.messages, seen),
           );
 
-          // Mensagens já recebidas (visíveis na home) entram na hora, sem digitar
-          const serverIds = data.messages.map((m) => m.id);
-          await markSeen(serverIds);
-          setVisibleCount(data.messages.length);
-          setPendingChoices(data.pendingChoices);
-          setTyping(false);
-          setPlaying(false);
-          loadedOnceRef.current = true;
-          scrollEnd();
+          applyLocal({
+            name: data.contact.name,
+            status: data.contact.status,
+            messages: data.messages,
+            lastIdx,
+            pending: data.pendingChoices,
+            flags: data.flags,
+          });
+
+          await saveChatCache({
+            contactId,
+            name: data.contact.name,
+            status: data.contact.status,
+            messages: data.messages,
+            pendingChoices: data.pendingChoices,
+            flags: data.flags,
+            deliveredIndex: lastIdx,
+          });
         } catch (e) {
-          if (alive) {
+          if (alive && !getDelivery(contactId) && !getCachedChat(contactId)) {
             notifyError(
-              'Erro',
-              formatApiError(e, 'Falha ao carregar chat'),
+              t('error'),
+              formatApiError(e, t('chat.loadFail')),
             );
           }
+        } finally {
+          if (alive) setChatReady(true);
         }
       })();
 
       return () => {
         alive = false;
-        cancelRef.current.cancelled = true;
-        playbackGen.current += 1;
+        leftChatRef.current = true;
         setActiveChatContact(null);
       };
-    }, [contactId, markSeen]),
+    }, [contactId, applySnap, applyLocal]),
   );
 
   const yourTurn =
@@ -242,7 +289,7 @@ export function ChatScreen({ navigation, route }: Props) {
   const onSelect = async (choice: StoryChoice) => {
     if (submittingRef.current || busy || playing || typing) return;
     if (!choice?.id) {
-      notifyError('Erro', 'Opção inválida (sem id)');
+      notifyError(t('error'), t('chat.invalidOption'));
       return;
     }
     if (choice.id === 'open_minigame') {
@@ -261,27 +308,50 @@ export function ChatScreen({ navigation, route }: Props) {
       const data = await sendChoice(contactId, choice.id);
       setMessages(data.messages);
 
+      const seen = await loadSeenIds(contactId);
       for (let i = 0; i < prevLen && i < data.messages.length; i++) {
-        seenIdsRef.current.add(data.messages[i].id);
+        seen.add(data.messages[i].id);
       }
-      await saveSeenIds(contactId, seenIdsRef.current);
+      await saveSeenIds(contactId, seen);
 
-      setVisibleCount(prevLen);
+      await saveChatCache({
+        contactId,
+        name,
+        status: baseStatus,
+        messages: data.messages,
+        pendingChoices: data.pendingChoices,
+        flags: data.flags,
+        deliveredIndex: prevLen - 1,
+      });
+
       const pendingDecrypt = Boolean(
         data.flags.unlock_pendrive_match3 && !data.flags.pendrive_decrypted,
       );
       if (pendingDecrypt) setUnlockMinigame(true);
 
-      await playSequence(data.messages, prevLen, data.pendingChoices);
+      ensureDelivery({
+        contactId,
+        name,
+        messages: data.messages,
+        lastDeliveredIndex: prevLen - 1,
+        pendingChoices: data.pendingChoices,
+      });
+      applySnap(getDelivery(contactId));
+      await whenDeliveryIdle(contactId);
 
-      // Abre o minigame assim que o arquivo é “enviado”
+      if (leftChatRef.current) return;
       if (pendingDecrypt) {
         navigation.navigate('MinigamePendrive');
       }
     } catch (e) {
+      if (choice.premium || (choice.priceGems ?? 0) > 0) {
+        await refundGems(
+          choice.priceGems && choice.priceGems > 0 ? choice.priceGems : 15,
+        );
+      }
       notifyError(
-        'Erro',
-        formatApiError(e, 'Falha ao enviar escolha'),
+        t('error'),
+        formatApiError(e, t('chat.sendFail')),
       );
       setPendingChoices([choice]);
     } finally {
@@ -291,7 +361,54 @@ export function ChatScreen({ navigation, route }: Props) {
   };
 
   const visible = messages.slice(0, visibleCount);
-  const headerStatus = typing ? 'digitando...' : baseStatus;
+  const headerStatus = typing ? t('chat.typing') : translateStatus(baseStatus);
+  const chatMedia: MediaItem[] = visible.flatMap((m) => {
+    if (m.kind !== 'image') return [];
+    const key = m.assetKey || 'ruby_notebook';
+    const entry = mediaEntry(key);
+    const source = entry?.source ?? mediaSource(key) ?? mediaSource('ruby_notebook');
+    if (!source) return [];
+    return [
+      {
+        id: m.id,
+        kind: entry?.kind ?? 'image',
+        source,
+      } satisfies MediaItem,
+    ];
+  });
+
+  useEffect(() => {
+    if (unreadNotice <= 0) {
+      setUnreadStartId(null);
+      followEndRef.current = true;
+      return;
+    }
+    if (unreadStartId) return;
+    const id = findUnreadStartId(messages, visibleCount, unreadNotice);
+    if (id) setUnreadStartId(id);
+  }, [unreadNotice, unreadStartId, messages, visibleCount]);
+
+  useEffect(() => {
+    if (!unreadStartId || unreadNotice <= 0) {
+      if (unreadNotice <= 0) scrolledToUnreadRef.current = null;
+      return;
+    }
+    if (scrolledToUnreadRef.current === unreadStartId) return;
+    const idx = messages
+      .slice(0, visibleCount)
+      .findIndex((m) => m.id === unreadStartId);
+    if (idx < 0) return;
+    scrolledToUnreadRef.current = unreadStartId;
+    followEndRef.current = false;
+    const t = setTimeout(() => {
+      listRef.current?.scrollToIndex({
+        index: idx,
+        animated: true,
+        viewPosition: 0.08,
+      });
+    }, 60);
+    return () => clearTimeout(t);
+  }, [unreadStartId, unreadNotice, visibleCount, messages]);
 
   const panelChoices: StoryChoice[] = yourTurn
     ? pendingChoices!
@@ -299,7 +416,7 @@ export function ChatScreen({ navigation, route }: Props) {
       ? [
           {
             id: 'open_minigame',
-            label: 'Abrir ruby_pendrive.enc',
+            label: t('chat.openPendrive'),
             next: 'minigame',
           },
         ]
@@ -319,48 +436,92 @@ export function ChatScreen({ navigation, route }: Props) {
         <CyberChatBackground />
       )}
       <ChatHeader
-        name={name}
+        name={profile?.name || name}
         status={headerStatus}
-        contactId={contactId}
+        contactId={profile?.avatarKey || contactId}
         online={!typing}
         onBack={() => navigation.goBack()}
         onOpenProfile={() =>
           navigation.navigate('CharacterProfile', { contactId })
         }
       />
-      <FlatList
-        ref={listRef}
-        data={visible}
-        keyExtractor={(m) => m.id}
-        contentContainerStyle={[
-          styles.list,
-          showReplyPanel ? styles.listWithPanel : styles.listWithInput,
-          typing && styles.listTyping,
-        ]}
-        onContentSizeChange={scrollEnd}
-        renderItem={({ item, index }) => {
-          const next = visible[index + 1];
-          const isGroupEnd = !next || next.from !== item.from;
-          return (
-            <MessageBubble
-              message={item}
-              showAvatar={isGroupEnd}
-              isGroupEnd={isGroupEnd}
-              contactId={contactId}
-              contactName={name}
-              npcBubble={chatTheme.npcBubble}
-              mcBubble={chatTheme.mcBubble}
-              npcText={chatTheme.npcText}
-              mcText={chatTheme.mcText}
-            />
-          );
-        }}
-        ListFooterComponent={
-          typing ? (
-            <TypingIndicator contactId={contactId} contactName={name} />
-          ) : null
-        }
-      />
+      <View style={styles.listWrap}>
+        <FlatList
+          ref={listRef}
+          data={visible}
+          keyExtractor={(m) => m.id}
+          ListHeaderComponent={
+            chatReady && visible.length === 0 && profile ? (
+              <ChatEmptyProfile
+                avatarKey={profile.avatarKey}
+                name={profile.name}
+                displayName={profile.displayName}
+                bio={profile.bio}
+                onPress={() =>
+                  navigation.navigate('CharacterProfile', { contactId })
+                }
+              />
+            ) : null
+          }
+          contentContainerStyle={[
+            styles.list,
+            showReplyPanel ? styles.listWithPanel : styles.listWithInput,
+            typing && styles.listTyping,
+          ]}
+          onContentSizeChange={scrollEnd}
+          onScrollToIndexFailed={(info) => {
+            setTimeout(() => {
+              listRef.current?.scrollToIndex({
+                index: info.index,
+                animated: true,
+                viewPosition: 0.08,
+              });
+            }, 120);
+          }}
+          renderItem={({ item, index }) => {
+            const next = visible[index + 1];
+            const isGroupEnd = !next || next.from !== item.from;
+            return (
+              <View>
+                {unreadNotice > 0 && item.id === unreadStartId ? (
+                  <UnreadCatchupBanner
+                    count={unreadNotice}
+                    onDismiss={() => {
+                      setUnreadNotice(0);
+                      setUnreadStartId(null);
+                      followEndRef.current = true;
+                    }}
+                  />
+                ) : null}
+                <MessageBubble
+                  message={item}
+                  showAvatar={isGroupEnd}
+                  isGroupEnd={isGroupEnd}
+                  contactId={contactId}
+                  contactName={name}
+                  npcBubble={chatTheme.npcBubble}
+                  mcBubble={chatTheme.mcBubble}
+                  npcText={chatTheme.npcText}
+                  mcText={chatTheme.mcText}
+                  onOpenImage={
+                    item.kind === 'image'
+                      ? () => {
+                          const idx = chatMedia.findIndex((m) => m.id === item.id);
+                          if (idx >= 0) setViewerIndex(idx);
+                        }
+                      : undefined
+                  }
+                />
+              </View>
+            );
+          }}
+          ListFooterComponent={
+            typing ? (
+              <TypingIndicator contactId={contactId} contactName={name} />
+            ) : null
+          }
+        />
+      </View>
       {showReplyPanel ? (
         <View style={{ paddingBottom: Math.max(insets.bottom, 0) }}>
           <ReplyPanel
@@ -374,12 +535,19 @@ export function ChatScreen({ navigation, route }: Props) {
           <ChatInputBar canReply={false} />
         </View>
       )}
+      <MediaViewerModal
+        visible={viewerIndex != null}
+        items={chatMedia}
+        initialIndex={viewerIndex ?? 0}
+        onClose={() => setViewerIndex(null)}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: { flex: 1 },
+  listWrap: { flex: 1 },
   wallpaperDim: {
     ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.22)',

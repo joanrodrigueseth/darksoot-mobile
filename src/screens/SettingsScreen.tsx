@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Pressable,
@@ -14,40 +14,66 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { API_URL, resetEpisode, resetStory } from '../api/client';
 import { formatApiError } from '../api/errors';
-import { stopAllSounds } from '../audio/sounds';
-import { notifyError, notifySuccess } from '../notify/AppNotify';
+import { playConfigs, stopAllSounds, stopConfigs } from '../audio/sounds';
+import { notifyError, notifySuccess, notifyWarning } from '../notify/AppNotify';
+import { useI18n } from '../i18n/I18nContext';
 import {
   DEFAULT_SETTINGS,
+  FAST_SPEED_PRICE,
   loadSettings,
   saveSettings,
   type AppearancePreference,
   type AppSettings,
+  type LangPreference,
+  type MessageSpeed,
 } from '../settings/storage';
+import { spendGems, subscribeWallet } from '../themes/storage';
 import { useAppTheme } from '../theme/ThemeContext';
+import type { AppColors } from '../theme/colors';
 import type { RootStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Settings'>;
 
 const APPEARANCE_OPTIONS: {
   id: AppearancePreference;
-  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
 }[] = [
-  { id: 'system', label: 'Sistema' },
-  { id: 'dark', label: 'Escuro' },
-  { id: 'light', label: 'Claro' },
+  { id: 'light', icon: 'sunny-outline' },
+  { id: 'dark', icon: 'moon-outline' },
+  { id: 'system', icon: 'phone-portrait-outline' },
 ];
+
+const LANG_OPTIONS: { id: LangPreference; code: string }[] = [
+  { id: 'pt', code: 'POR' },
+  { id: 'en', code: 'ENG' },
+  { id: 'es', code: 'ESP' },
+  { id: 'system', code: 'SIS' },
+];
+
+const SPEED_OPTIONS: MessageSpeed[] = ['fast', 'normal', 'slow'];
 
 export function SettingsScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
-  const { colors, appearance, setAppearance, scheme } = useAppTheme();
+  const { colors, appearance, setAppearance } = useAppTheme();
+  const { t, preference, setPreference } = useI18n();
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [busy, setBusy] = useState(false);
+  const [gems, setGems] = useState(0);
 
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const gameBlue = '#5ce1ff';
+  const selectedBg = gameBlue;
+  const iconTint = gameBlue;
+
+  useEffect(() => subscribeWallet((w) => setGems(w.gems)), []);
 
   useFocusEffect(
     useCallback(() => {
       void loadSettings().then(setSettings);
+      void playConfigs();
+      return () => {
+        void stopConfigs();
+      };
     }, []),
   );
 
@@ -67,28 +93,62 @@ export function SettingsScreen({ navigation }: Props) {
     })();
   };
 
+  const onSpeed = (id: MessageSpeed) => {
+    if (id !== 'fast' || settings.fastSpeedOwned) {
+      void update({ messageSpeed: id });
+      return;
+    }
+    Alert.alert(
+      t('settings.speedUnlock'),
+      t('settings.speedUnlockMsg', { price: FAST_SPEED_PRICE, gems }),
+      [
+        { text: t('settings.cancel'), style: 'cancel' },
+        {
+          text: t('shop.buy'),
+          onPress: () => {
+            void (async () => {
+              const result = await spendGems(FAST_SPEED_PRICE);
+              if (!result.ok) {
+                notifyWarning(
+                  t('shop.noGems'),
+                  t('settings.speedUnlockMsg', {
+                    price: FAST_SPEED_PRICE,
+                    gems: result.wallet.gems,
+                  }),
+                );
+                return;
+              }
+              await update({ fastSpeedOwned: true, messageSpeed: 'fast' });
+              notifySuccess(t('settings.speedBought'));
+            })();
+          },
+        },
+      ],
+    );
+  };
+
   const confirmReset = (
     title: string,
     message: string,
     action: () => Promise<unknown>,
   ) => {
     Alert.alert(title, message, [
-      { text: 'Cancelar', style: 'cancel' },
+      { text: t('settings.cancel'), style: 'cancel' },
       {
-        text: 'Reiniciar',
+        text: t('settings.restart'),
         style: 'destructive',
         onPress: async () => {
           if (busy) return;
           setBusy(true);
           try {
             await action();
-            notifySuccess('Progresso reiniciado');
+            notifySuccess(t('settings.resetOk'));
             navigation.reset({
               index: 0,
               routes: [{ name: 'Inbox' }],
             });
           } catch (e) {
-            notifyError('Erro', formatApiError(e, 'Falha ao reiniciar'));
+            notifyError(t('error'), formatApiError(e, t('settings.resetFail')));
           } finally {
             setBusy(false);
           }
@@ -97,21 +157,19 @@ export function SettingsScreen({ navigation }: Props) {
     ]);
   };
 
-  const onResetEpisode = () => {
-    confirmReset(
-      'Reiniciar episódio',
-      'Volta o Capítulo 1 do zero (mensagens e minigame). Seu perfil e conta são mantidos.',
-      () => resetEpisode(),
-    );
-  };
+  const appearanceLabel = (id: AppearancePreference) =>
+    id === 'system'
+      ? t('lang.system')
+      : id === 'dark'
+        ? t('settings.dark')
+        : t('settings.light');
 
-  const onResetStory = () => {
-    confirmReset(
-      'Reiniciar história',
-      'Apaga todo o progresso da história e recomeça do início. Seu perfil e conta são mantidos.',
-      () => resetStory(),
-    );
-  };
+  const speedLabel = (id: MessageSpeed) =>
+    id === 'fast'
+      ? t('settings.speedFast')
+      : id === 'slow'
+        ? t('settings.speedSlow')
+        : t('settings.speedNormal');
 
   return (
     <View style={styles.wrap}>
@@ -123,18 +181,160 @@ export function SettingsScreen({ navigation }: Props) {
         >
           <Ionicons name="chevron-back" size={28} color={colors.text} />
         </Pressable>
-        <Text style={styles.title}>Configurações</Text>
-        <View style={styles.headerSpacer} />
+        <Text style={styles.title}>{t('settings.title')}</Text>
+        <View style={styles.backBtn} />
       </View>
 
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: insets.bottom + 24 },
+          { paddingBottom: insets.bottom + 28 },
         ]}
       >
-        <Text style={styles.section}>APARÊNCIA</Text>
         <View style={styles.card}>
+          <CardHead
+            icon="globe-outline"
+            tint={iconTint}
+            title={t('settings.language')}
+            hint={t('settings.languageHint')}
+            colors={colors}
+          />
+          <View style={styles.langGrid}>
+            {LANG_OPTIONS.map((opt) => {
+              const active = preference === opt.id;
+              return (
+                <Pressable
+                  key={opt.id}
+                  onPress={() => void setPreference(opt.id)}
+                  style={[
+                    styles.langCell,
+                    active && {
+                      borderColor: selectedBg,
+                      backgroundColor: `${selectedBg}22`,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.langCode,
+                      { color: active ? selectedBg : colors.text },
+                    ]}
+                  >
+                    {opt.code}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.langName,
+                      { color: active ? selectedBg : colors.textMuted },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {opt.id === 'system'
+                      ? t('lang.system')
+                      : opt.id === 'pt'
+                        ? t('lang.pt')
+                        : opt.id === 'en'
+                          ? t('lang.en')
+                          : t('lang.es')}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        <View style={styles.card}>
+          <CardHead
+            icon="speedometer-outline"
+            tint={iconTint}
+            title={t('settings.speed')}
+            hint={t('settings.speedHint')}
+            colors={colors}
+          />
+          <View style={styles.segmentRow}>
+            {SPEED_OPTIONS.map((id) => {
+              const active = settings.messageSpeed === id;
+              const locked = id === 'fast' && !settings.fastSpeedOwned;
+              return (
+                <Pressable
+                  key={id}
+                  onPress={() => onSpeed(id)}
+                  style={[
+                    styles.segment,
+                    active && !locked && {
+                      borderColor: selectedBg,
+                      backgroundColor: `${selectedBg}22`,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.segmentLabel,
+                      {
+                        color:
+                          active && !locked ? selectedBg : colors.text,
+                      },
+                    ]}
+                  >
+                    {speedLabel(id)}
+                  </Text>
+                  {locked ? (
+                    <View style={styles.lockRow}>
+                      <Ionicons
+                        name="lock-closed"
+                        size={11}
+                        color={colors.textMuted}
+                      />
+                    </View>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        <View style={styles.card}>
+          <CardHead
+            icon="musical-notes-outline"
+            tint={iconTint}
+            title={t('settings.audio')}
+            colors={colors}
+          />
+          <Row
+            label={t('settings.gameSounds')}
+            labelColor={colors.text}
+            right={
+              <Switch
+                value={settings.soundEnabled}
+                onValueChange={(v) => void update({ soundEnabled: v })}
+                trackColor={{ false: colors.border, true: gameBlue }}
+                thumbColor="#fff"
+              />
+            }
+          />
+          <View style={[styles.divider, { backgroundColor: colors.border }]} />
+          <Row
+            label={t('settings.notifySounds')}
+            labelColor={colors.text}
+            right={
+              <Switch
+                value={settings.notifyEnabled}
+                onValueChange={(v) => void update({ notifyEnabled: v })}
+                trackColor={{ false: colors.border, true: gameBlue }}
+                thumbColor="#fff"
+              />
+            }
+          />
+        </View>
+
+        <View style={styles.card}>
+          <CardHead
+            icon="color-palette-outline"
+            tint={iconTint}
+            title={t('settings.appearance')}
+            hint={t('settings.appearanceHint')}
+            colors={colors}
+          />
           <View style={styles.segmentRow}>
             {APPEARANCE_OPTIONS.map((opt) => {
               const active = appearance === opt.id;
@@ -145,61 +345,45 @@ export function SettingsScreen({ navigation }: Props) {
                   style={[
                     styles.segment,
                     active && {
-                      backgroundColor:
-                        scheme === 'light' ? colors.accent : colors.cyan,
+                      borderColor: selectedBg,
+                      backgroundColor: `${selectedBg}22`,
                     },
                   ]}
                 >
+                  <Ionicons
+                    name={opt.icon}
+                    size={18}
+                    color={active ? selectedBg : colors.textMuted}
+                  />
                   <Text
                     style={[
                       styles.segmentLabel,
-                      active && styles.segmentLabelActive,
+                      { color: active ? selectedBg : colors.text },
                     ]}
                   >
-                    {opt.label}
+                    {appearanceLabel(opt.id)}
                   </Text>
                 </Pressable>
               );
             })}
           </View>
-          <Text style={styles.appearanceHint}>
-            Padrão: seguir o tema do sistema. Claro usa o tema white.
-          </Text>
         </View>
 
-        <Text style={styles.section}>ÁUDIO</Text>
         <View style={styles.card}>
-          <Row
-            label="Sons do jogo"
-            labelColor={colors.text}
-            right={
-              <Switch
-                value={settings.soundEnabled}
-                onValueChange={(v) => void update({ soundEnabled: v })}
-                trackColor={{ false: colors.border, true: colors.cyan }}
-                thumbColor="#fff"
-              />
-            }
+          <CardHead
+            icon="refresh-outline"
+            tint={iconTint}
+            title={t('settings.progress')}
+            colors={colors}
           />
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          <Row
-            label="Notificações sonoras"
-            labelColor={colors.text}
-            right={
-              <Switch
-                value={settings.notifyEnabled}
-                onValueChange={(v) => void update({ notifyEnabled: v })}
-                trackColor={{ false: colors.border, true: colors.cyan }}
-                thumbColor="#fff"
-              />
-            }
-          />
-        </View>
-
-        <Text style={styles.section}>PROGRESSO</Text>
-        <View style={styles.card}>
           <Pressable
-            onPress={onResetEpisode}
+            onPress={() =>
+              confirmReset(
+                t('settings.resetEpisode'),
+                t('settings.resetEpisodeMsg'),
+                () => resetEpisode(),
+              )
+            }
             disabled={busy}
             style={({ pressed }) => [
               styles.rowPress,
@@ -208,18 +392,24 @@ export function SettingsScreen({ navigation }: Props) {
             ]}
           >
             <View style={styles.actionText}>
-              <Text style={[styles.danger, { color: colors.pink }]}>
-                Reiniciar episódio
+              <Text style={[styles.actionTitle, { color: colors.text }]}>
+                {t('settings.resetEpisode')}
               </Text>
               <Text style={[styles.actionHint, { color: colors.textMuted }]}>
-                Só o capítulo atual (Cap. 1)
+                {t('settings.resetEpisodeHint')}
               </Text>
             </View>
-            <Ionicons name="refresh" size={18} color={colors.pink} />
+            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
           </Pressable>
           <View style={[styles.divider, { backgroundColor: colors.border }]} />
           <Pressable
-            onPress={onResetStory}
+            onPress={() =>
+              confirmReset(
+                t('settings.resetStory'),
+                t('settings.resetStoryMsg'),
+                () => resetStory(),
+              )
+            }
             disabled={busy}
             style={({ pressed }) => [
               styles.rowPress,
@@ -228,27 +418,28 @@ export function SettingsScreen({ navigation }: Props) {
             ]}
           >
             <View style={styles.actionText}>
-              <Text style={[styles.danger, { color: colors.pink }]}>
-                Reiniciar história
+              <Text style={[styles.actionTitle, { color: colors.danger }]}>
+                {t('settings.resetStory')}
               </Text>
               <Text style={[styles.actionHint, { color: colors.textMuted }]}>
-                Todo o progresso da campanha
+                {t('settings.resetStoryHint')}
               </Text>
             </View>
-            <Ionicons name="trash-outline" size={18} color={colors.pink} />
+            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
           </Pressable>
         </View>
 
-        <Text style={styles.section}>SOBRE</Text>
         <View style={styles.card}>
           <Row
-            label="Versão"
+            label={t('settings.version')}
             labelColor={colors.text}
-            right={<Text style={[styles.meta, { color: colors.textMuted }]}>1.0.0</Text>}
+            right={
+              <Text style={[styles.meta, { color: colors.textMuted }]}>1.0.0</Text>
+            }
           />
           <View style={[styles.divider, { backgroundColor: colors.border }]} />
           <Row
-            label="Servidor"
+            label={t('settings.server')}
             labelColor={colors.text}
             right={
               <Text
@@ -261,6 +452,36 @@ export function SettingsScreen({ navigation }: Props) {
           />
         </View>
       </ScrollView>
+    </View>
+  );
+}
+
+function CardHead({
+  icon,
+  tint,
+  title,
+  hint,
+  colors,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  tint: string;
+  title: string;
+  hint?: string;
+  colors: AppColors;
+}) {
+  return (
+    <View style={headStyles.wrap}>
+      <View style={[headStyles.icon, { backgroundColor: `${tint}22` }]}>
+        <Ionicons name={icon} size={18} color={tint} />
+      </View>
+      <View style={headStyles.text}>
+        <Text style={[headStyles.title, { color: colors.text }]}>{title}</Text>
+        {hint ? (
+          <Text style={[headStyles.hint, { color: colors.textMuted }]}>
+            {hint}
+          </Text>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -282,6 +503,27 @@ function Row({
   );
 }
 
+const headStyles = StyleSheet.create({
+  wrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 12,
+  },
+  icon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  text: { flex: 1 },
+  title: { fontSize: 16, fontWeight: '700' },
+  hint: { fontSize: 13, marginTop: 3, lineHeight: 18 },
+});
+
 const rowStyles = StyleSheet.create({
   row: {
     flexDirection: 'row',
@@ -295,14 +537,7 @@ const rowStyles = StyleSheet.create({
   rowRight: { flexShrink: 1, maxWidth: '55%', alignItems: 'flex-end' },
 });
 
-function createStyles(colors: {
-  bg: string;
-  surface: string;
-  text: string;
-  textMuted: string;
-  border: string;
-  surfaceElevated: string;
-}) {
+function createStyles(colors: AppColors) {
   return StyleSheet.create({
     wrap: { flex: 1, backgroundColor: colors.bg },
     header: {
@@ -310,8 +545,6 @@ function createStyles(colors: {
       alignItems: 'center',
       paddingHorizontal: 8,
       paddingBottom: 12,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.border,
     },
     backBtn: {
       width: 44,
@@ -326,61 +559,78 @@ function createStyles(colors: {
       fontSize: 18,
       fontWeight: '700',
     },
-    headerSpacer: { width: 44 },
-    content: { paddingHorizontal: 16, paddingTop: 20 },
-    section: {
-      color: colors.textMuted,
-      fontSize: 12,
-      fontWeight: '700',
-      letterSpacing: 1.2,
-      marginBottom: 8,
-      marginTop: 8,
-      marginLeft: 4,
-    },
+    content: { paddingHorizontal: 16, paddingTop: 8 },
     card: {
       backgroundColor: colors.surface,
-      borderRadius: 14,
+      borderRadius: 18,
       overflow: 'hidden',
-      marginBottom: 20,
+      marginBottom: 14,
     },
+    langGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingBottom: 14,
+    },
+    langCell: {
+      width: '48%',
+      flexGrow: 1,
+      paddingVertical: 12,
+      borderRadius: 12,
+      backgroundColor: colors.surfaceElevated,
+      borderWidth: 1.5,
+      borderColor: 'transparent',
+      alignItems: 'center',
+      gap: 2,
+    },
+    langCode: {
+      fontSize: 15,
+      fontWeight: '800',
+      letterSpacing: 0.6,
+    },
+    langName: { fontSize: 11, fontWeight: '600' },
     segmentRow: {
       flexDirection: 'row',
-      gap: 6,
-      padding: 10,
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingBottom: 14,
     },
     segment: {
       flex: 1,
-      paddingVertical: 10,
-      borderRadius: 10,
+      paddingVertical: 12,
+      paddingHorizontal: 6,
+      borderRadius: 12,
       backgroundColor: colors.surfaceElevated,
+      borderWidth: 1.5,
+      borderColor: 'transparent',
       alignItems: 'center',
+      gap: 4,
     },
     segmentLabel: {
-      color: colors.textMuted,
       fontSize: 13,
       fontWeight: '700',
+      textAlign: 'center',
     },
-    segmentLabelActive: { color: '#fff' },
-    appearanceHint: {
-      color: colors.textMuted,
-      fontSize: 12,
-      lineHeight: 17,
-      paddingHorizontal: 14,
-      paddingBottom: 12,
+    lockRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 3,
     },
     rowPress: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
       paddingHorizontal: 16,
-      paddingVertical: 16,
+      paddingVertical: 14,
     },
     meta: { fontSize: 14 },
-    danger: { fontSize: 16, fontWeight: '600' },
+    actionTitle: { fontSize: 16, fontWeight: '600' },
     actionText: { flex: 1, paddingRight: 12 },
     actionHint: {
       fontSize: 13,
       marginTop: 4,
+      lineHeight: 18,
     },
     disabled: { opacity: 0.5 },
     divider: {

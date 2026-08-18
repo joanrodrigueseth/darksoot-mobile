@@ -11,6 +11,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { PHONE_APPS } from './catalog';
 import { formatPhoneDate, formatPhoneTime } from './clock';
 import type { PhoneAppId } from './types';
+import { useI18n } from '../i18n/I18nContext';
+import type { UiKey } from '../i18n/ui';
 
 type Props = {
   onOpenApp: (id: PhoneAppId) => void;
@@ -18,6 +20,7 @@ type Props = {
 
 export function HomeScreen({ onOpenApp }: Props) {
   const [now, setNow] = useState(() => new Date());
+  const { t } = useI18n();
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
@@ -42,7 +45,7 @@ export function HomeScreen({ onOpenApp }: Props) {
             onPress={() => onOpenApp(app.id)}
             style={({ pressed }) => [styles.cell, pressed && styles.pressed]}
             accessibilityRole="button"
-            accessibilityLabel={app.name}
+            accessibilityLabel={t(`app.${app.id}` as UiKey)}
           >
             <View style={[styles.icon, { backgroundColor: app.color }]}>
               {app.image ? (
@@ -52,7 +55,7 @@ export function HomeScreen({ onOpenApp }: Props) {
               )}
             </View>
             <Text style={styles.label} numberOfLines={1}>
-              {app.name}
+              {t(`app.${app.id}` as UiKey)}
             </Text>
           </Pressable>
         ))}

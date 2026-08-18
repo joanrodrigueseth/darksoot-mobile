@@ -10,7 +10,10 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import type { ProfileCover } from '../covers/catalog';
+import { ShopButton, type ShopButtonVariant } from './ShopButton';
 import { useAppTheme } from '../theme/ThemeContext';
+import { Fonts } from '../theme/fonts';
+import { useI18n } from '../i18n/I18nContext';
 
 type Props = {
   visible: boolean;
@@ -21,20 +24,26 @@ type Props = {
   primaryLabel: string;
   onPrimary?: () => void;
   primaryDisabled?: boolean;
+  primaryVariant?: ShopButtonVariant;
+  primaryPrice?: number;
 };
 
 export function CoverPreviewModal({
   visible,
   cover,
   avatarUri,
-  displayName = 'Você',
+  displayName,
   onClose,
   primaryLabel,
   onPrimary,
   primaryDisabled,
+  primaryVariant = 'apply',
+  primaryPrice,
 }: Props) {
   const insets = useSafeAreaInsets();
-  const { colors } = useAppTheme();
+  const { colors, scheme } = useAppTheme();
+  const { t } = useI18n();
+  const name = displayName?.trim() || t('common.you');
   if (!cover) return null;
 
   return (
@@ -61,7 +70,15 @@ export function CoverPreviewModal({
         >
           <Image source={cover.image} style={styles.banner} resizeMode="cover" />
           <View style={styles.avatarRow}>
-            <View style={[styles.avatarRing, { borderColor: colors.cyan }]}>
+            <View
+              style={[
+                styles.avatarRing,
+                {
+                  borderColor: scheme === 'light' ? '#ffffff' : '#000000',
+                  backgroundColor: colors.bg,
+                },
+              ]}
+            >
               {avatarUri ? (
                 <Image source={{ uri: avatarUri }} style={styles.avatar} />
               ) : (
@@ -75,28 +92,23 @@ export function CoverPreviewModal({
           </View>
           <View style={styles.info}>
             <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
-              {displayName}
+              {name}
             </Text>
             <Text style={[styles.hint, { color: colors.textMuted }]}>
-              Assim a capa aparece no seu perfil
+              {t('shop.coverPreviewHint')}
             </Text>
           </View>
         </View>
 
         <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
           {onPrimary ? (
-            <Pressable
+            <ShopButton
+              label={primaryLabel}
+              variant={primaryDisabled ? 'active' : primaryVariant}
+              price={primaryPrice}
               onPress={onPrimary}
               disabled={primaryDisabled}
-              style={({ pressed }) => [
-                styles.primaryBtn,
-                { backgroundColor: colors.cyan },
-                primaryDisabled && styles.primaryDisabled,
-                pressed && !primaryDisabled && styles.pressed,
-              ]}
-            >
-              <Text style={styles.primaryText}>{primaryLabel}</Text>
-            </Pressable>
+            />
           ) : null}
         </View>
       </View>
@@ -159,19 +171,11 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 18,
   },
-  name: { fontSize: 22, fontWeight: '800' },
+  name: {
+    fontFamily: Fonts.profileName,
+    fontSize: 22,
+    letterSpacing: -0.2,
+  },
   hint: { fontSize: 13, marginTop: 4 },
   footer: { paddingHorizontal: 16, paddingTop: 8 },
-  primaryBtn: {
-    borderRadius: 14,
-    paddingVertical: 15,
-    alignItems: 'center',
-  },
-  primaryDisabled: { opacity: 0.4 },
-  primaryText: {
-    color: '#0a0a0c',
-    fontWeight: '800',
-    fontSize: 16,
-  },
-  pressed: { opacity: 0.85 },
 });

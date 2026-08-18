@@ -73,6 +73,13 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
   const scheme = resolveScheme(appearance, systemScheme);
   const colors = paletteFor(scheme);
 
+  useEffect(() => {
+    if (!ready) return;
+    // Sempre 'light' | 'dark' — no Android, null em setColorScheme crasha
+    // (AppearanceModule.setColorScheme exige style non-null).
+    Appearance.setColorScheme(scheme);
+  }, [scheme, ready]);
+
   const value = useMemo(
     () => ({
       appearance,

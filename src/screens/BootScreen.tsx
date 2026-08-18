@@ -5,18 +5,17 @@ import { useFonts, Raleway_300Light_Italic } from '@expo-google-fonts/raleway';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useI18n } from '../i18n/I18nContext';
 import type { RootStackParamList } from '../navigation/types';
 
 const studioVideo = require('../../assets/videos/studiobluegems.mp4');
-
-const DISCLAIMER =
-  'Todo o conteúdo desta história é fictício. Personagens, lugares e acontecimentos nasceram da imaginação da autora ou são utilizados puramente para fins narrativos. Semelhanças com a realidade, pessoas ou eventos são mera coincidência.';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Boot'>;
 
 /** Splash 1: vídeo Bluegems Studios + aviso legal → Title */
 export function BootScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
+  const { t } = useI18n();
   const finishedRef = useRef(false);
   const [fontsLoaded] = useFonts({ Raleway_300Light_Italic });
 
@@ -29,7 +28,13 @@ export function BootScreen({ navigation }: Props) {
   const goTitle = () => {
     if (finishedRef.current) return;
     finishedRef.current = true;
-    navigation.replace('Title');
+    try {
+      player.pause();
+    } catch {
+      // ignore
+    }
+    // Pequeno atraso para liberar a Surface do Android antes do Title montar.
+    setTimeout(() => navigation.replace('Title'), 250);
   };
 
   useEventListener(player, 'playToEnd', goTitle);
@@ -49,6 +54,7 @@ export function BootScreen({ navigation }: Props) {
           contentFit="contain"
           nativeControls={false}
           allowsPictureInPicture={false}
+          surfaceType="textureView"
         />
       </View>
 
@@ -65,7 +71,7 @@ export function BootScreen({ navigation }: Props) {
             fontsLoaded && { fontFamily: 'Raleway_300Light_Italic' },
           ]}
         >
-          {DISCLAIMER}
+          {t('boot.disclaimer')}
         </Text>
       </View>
     </View>

@@ -16,11 +16,13 @@ import {
   avatarGradient,
   contactPhone,
   initialsFromName,
-  PLAYER_PHONE,
+  playerPhone,
 } from '../../characters/assets';
 import { CharacterAvatar } from '../../components/CharacterAvatar';
 import { loadProfile, type UserProfile } from '../../profile/storage';
 import { PhoneAppHeader } from '../PhoneChrome';
+import { useI18n } from '../../i18n/I18nContext';
+import { translateStatus } from '../../i18n/translate';
 
 type Props = {
   onBack: () => void;
@@ -28,6 +30,7 @@ type Props = {
 };
 
 export function ContactsPhoneApp({ onBack, onCall }: Props) {
+  const { t } = useI18n();
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [me, setMe] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -68,7 +71,11 @@ export function ContactsPhoneApp({ onBack, onCall }: Props) {
     return (
       <ContactCard
         name={open.name}
-        subtitle={open.unlocked ? open.status || 'Disponível' : 'Bloqueado'}
+        subtitle={
+          open.unlocked
+            ? translateStatus(open.status) || t('chat.available')
+            : t('profile.blocked')
+        }
         phone={phone}
         initials={initialsFromName(open.name)}
         colors={avatarGradient(open.avatarKey)}
@@ -81,11 +88,11 @@ export function ContactsPhoneApp({ onBack, onCall }: Props) {
   }
 
   if (open === 'me' && me) {
-    const phone = me.phone || PLAYER_PHONE;
+    const phone = playerPhone(me.phone);
     return (
       <ContactCard
         name={me.displayName}
-        subtitle="Você"
+        subtitle={t('common.you')}
         phone={phone}
         initials={initialsFromName(me.displayName)}
         colors={['#3a2020', '#5a3030']}
@@ -99,13 +106,13 @@ export function ContactsPhoneApp({ onBack, onCall }: Props) {
 
   return (
     <View style={styles.wrap}>
-      <PhoneAppHeader title="Contatos" onBack={onBack} tint="#141416" large />
+      <PhoneAppHeader title={t('app.contacts')} onBack={onBack} tint="#141416" large />
       <View style={styles.search}>
         <Ionicons name="search" size={16} color="#8e8e93" />
         <TextInput
           value={query}
           onChangeText={setQuery}
-          placeholder="Buscar"
+          placeholder={t('search')}
           placeholderTextColor="#6d6d72"
           style={styles.searchInput}
         />
@@ -130,7 +137,7 @@ export function ContactsPhoneApp({ onBack, onCall }: Props) {
               )}
               <View style={{ flex: 1 }}>
                 <Text style={styles.meName}>{me.displayName}</Text>
-                <Text style={styles.meSub}>{me.phone || PLAYER_PHONE}</Text>
+                <Text style={styles.meSub}>{playerPhone(me.phone)}</Text>
               </View>
               <Ionicons name="chevron-forward" size={16} color="#8e8e93" />
             </Pressable>
@@ -190,6 +197,7 @@ function ContactCard({
   onBack: () => void;
   onCall: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <View style={styles.wrap}>
       <PhoneAppHeader title="" onBack={onBack} tint="#141416" />
@@ -213,21 +221,21 @@ function ContactCard({
         <View style={styles.detailActions}>
           <Action
             icon="chatbubble"
-            label="Msg"
+            label={t('contacts.msg')}
             color="#5ac8fa"
             disabled={locked}
             onPress={() => {}}
           />
           <Action
             icon="call"
-            label="Ligar"
+            label={t('chat.call')}
             color="#34c759"
             disabled={locked}
             onPress={onCall}
           />
           <Action
             icon="videocam"
-            label="Vídeo"
+            label={t('contacts.video')}
             color="#5ac8fa"
             disabled={locked}
             onPress={() => {}}

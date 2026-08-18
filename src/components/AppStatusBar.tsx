@@ -2,9 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { subscribeWallet } from '../themes/storage';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useVpn } from '../vpn/VpnContext';
 import { Fonts } from '../theme/fonts';
+import { GemIcon } from './GemIcon';
 
 export const APP_STATUS_BAR_MIN = 28;
 
@@ -22,6 +24,7 @@ export function AppStatusBar() {
   const { colors, scheme } = useAppTheme();
   const { connected } = useVpn();
   const [now, setNow] = useState(() => new Date());
+  const [gems, setGems] = useState(0);
   const height = Math.max(insets.top, APP_STATUS_BAR_MIN);
   const fg = scheme === 'light' ? '#1c1c1e' : '#ffffff';
 
@@ -29,6 +32,8 @@ export function AppStatusBar() {
     const t = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(t);
   }, []);
+
+  useEffect(() => subscribeWallet((w) => setGems(w.gems)), []);
 
   return (
     <View
@@ -58,6 +63,10 @@ export function AppStatusBar() {
           <Ionicons name="cellular" size={13} color={fg} />
           <Ionicons name="wifi" size={14} color={fg} />
           <Ionicons name="battery-full" size={16} color={fg} />
+          <View style={styles.gems}>
+            <GemIcon size={13} />
+            <Text style={[styles.gemsText, { color: fg }]}>{gems}</Text>
+          </View>
         </View>
       </View>
     </View>
@@ -92,5 +101,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+  },
+  gems: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    marginLeft: 2,
+  },
+  gemsText: {
+    fontFamily: Fonts.semibold,
+    fontSize: 12,
   },
 });

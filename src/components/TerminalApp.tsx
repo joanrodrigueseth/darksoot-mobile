@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { loadProfile } from '../profile/storage';
+import { playTerminal } from '../audio/sounds';
 
 type Props = {
   topInset: number;
@@ -204,6 +205,7 @@ export function TerminalApp({ topInset, onBack }: Props) {
 
   const run = (raw: string) => {
     if (!user || !home) return;
+    void playTerminal();
     const cmdLine = raw.replace(/\s+$/, '');
     push([{ text: `${prompt}${cmdLine}`, tone: 'accent' }]);
     if (!cmdLine.trim()) return;

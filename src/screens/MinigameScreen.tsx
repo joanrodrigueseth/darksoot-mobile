@@ -7,11 +7,9 @@ import {
   Image,
   LayoutAnimation,
   PanResponder,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
-  UIManager,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -20,8 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { completePendrive } from '../api/client';
 import { formatApiError } from '../api/errors';
-import { playGameOver, stopGameOver } from '../audio/sounds';
-import { notifyNewMessages } from '../chat/messageNotify';
+import { playGameOver, stopGameOver, playMinigameIntro, stopMinigameIntro, playMinigameMove, playMinigameWin } from '../audio/sounds';
 import { notifyError, notifySuccess } from '../notify/AppNotify';
 import { ensureMinigameAllowed } from '../game/minigameAccess';
 import { BinaryRainBackground } from '../components/BinaryRainBackground';
@@ -45,6 +42,8 @@ import {
   type Pos,
 } from '../game/match3';
 import { colors } from '../theme/colors';
+import { useI18n } from '../i18n/I18nContext';
+import type { UiKey } from '../i18n/ui';
 import type { RootStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'MinigamePendrive'>;
@@ -54,13 +53,6 @@ const { width: WIN_W, height: WIN_H } = Dimensions.get('window');
 /** Quase full-bleed; pedras grandes como na referência */
 const SIDE_PAD = 8;
 const GUTTER = 2;
-
-if (
-  Platform.OS === 'android' &&
-  UIManager.setLayoutAnimationEnabledExperimental
-) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
 
 function wait(ms: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -101,17 +93,18 @@ function neighborFromDelta(
   return { r, c: origin.c };
 }
 
-const EFFECT_HINT: Record<string, string> = {
-  match: 'Combinação!',
-  hline: 'Raio horizontal!',
-  vline: 'Raio vertical!',
-  bomb: 'Bomba!',
-  lightning: 'Relâmpago!',
-  rocket: 'Foguete!',
+const EFFECT_HINT: Record<string, UiKey> = {
+  match: 'minigame.match',
+  hline: 'minigame.hline',
+  vline: 'minigame.vline',
+  bomb: 'minigame.bomb',
+  lightning: 'minigame.lightning',
+  rocket: 'minigame.rocket',
 };
 
 export function MinigameScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
+  const { t } = useI18n();
   const [gateOk, setGateOk] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -163,7 +156,8 @@ export function MinigameScreen({ navigation }: Props) {
   const [hammerMode, setHammerMode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [won, setWon] = useState(false);
-  const [hint, setHint] = useState('Arraste pedras para formar 3 ou mais');
+  const [intro, setIntro] = useState(true);
+  const [hint, setHint] = useState(() => t('minigame.drag'));
   const [popping, setPopping] = useState<Set<string>>(new Set());
   const [floats, setFloats] = useState<FloatScore[]>([]);
   const [dragging, setDragging] = useState<Pos | null>(null);
@@ -192,6 +186,7 @@ export function MinigameScreen({ navigation }: Props) {
   const popScale = useRef(new Animated.Value(1)).current;
   const flashAnim = useRef(new Animated.Value(0)).current;
   const progressAnim = useRef(new Animated.Value(0)).current;
+  const introBar = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     boardRef.current = board;
@@ -226,8 +221,30 @@ export function MinigameScreen({ navigation }: Props) {
   useEffect(() => {
     return () => {
       void stopGameOver();
+      void stopMinigameIntro();
     };
   }, []);
+
+  useEffect(() => {
+    if (!gateOk || !intro) return;
+    introBar.setValue(0);
+    void playMinigameIntro();
+    const anim = Animated.timing(introBar, {
+      toValue: 1,
+      duration: 2800,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    });
+    anim.start(({ finished }) => {
+      if (finished) {
+        void stopMinigameIntro();
+        setIntro(false);
+      }
+    });
+    return () => {
+      anim.stop();
+    };
+  }, [gateOk, intro, introBar]);
 
   const spawnFloat = (text: string) => {
     const id = ++floatId.current;
@@ -273,18 +290,14 @@ export function MinigameScreen({ navigation }: Props) {
     finishingRef.current = true;
     setBusy(true);
     try {
-      const result = await completePendrive(finalScore);
-      const unlocked = result.newMessages?.length ?? 0;
-      if (unlocked > 0) {
-        notifyNewMessages('lowe', unlocked);
-      }
-      notifySuccess('DECRYPT OK', 'Pendrive descriptografado.');
+      await completePendrive(finalScore);
+      notifySuccess(t('minigame.decryptOkTitle'), t('minigame.decryptOk'));
       navigation.replace('Chat', { contactId: 'lowe' });
     } catch (e) {
       finishingRef.current = false;
       notifyError(
-        'Erro',
-        formatApiError(e, 'Não foi possível salvar o progresso do minigame.'),
+        t('error'),
+        formatApiError(e, t('error.minigameSave')),
       );
       setBusy(false);
       setWon(false);
@@ -306,16 +319,17 @@ export function MinigameScreen({ navigation }: Props) {
 
     if (next >= SCORE_TARGET) {
       setWon(true);
-      setHint('DECRYPT completo!');
+      setHint(t('minigame.decryptComplete'));
+      void playMinigameWin();
       void finish(next);
     } else if (usedMove && movesLeft <= 0) {
-      setHint('Sem movimentos — tente de novo');
+      setHint(t('minigame.noMoves'));
       void playGameOver();
     }
   };
 
   const playStep = async (step: CascadeStep) => {
-    setHint(EFFECT_HINT[step.effect] ?? 'Combinação!');
+    setHint(t(EFFECT_HINT[step.effect] ?? 'minigame.match'));
     setPopping(step.clear);
     popScale.setValue(1);
     await Promise.all([animateValue(popScale, 0.12, 160), playFlash(step)]);
@@ -355,6 +369,7 @@ export function MinigameScreen({ navigation }: Props) {
     busyRef.current = true;
     setSelected(null);
     setDragging(a);
+    void playMinigameMove();
 
     const current = boardRef.current;
     const cellA = current[a.r]?.[a.c];
@@ -420,7 +435,7 @@ export function MinigameScreen({ navigation }: Props) {
     }
 
     if (!planMatches(swapped)) {
-      setHint('Sem combinação — tente outra troca');
+      setHint(t('minigame.noMatch'));
       await wait(100);
       LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
       setBoard(current);
@@ -446,6 +461,7 @@ export function MinigameScreen({ navigation }: Props) {
       if (hammersRef.current <= 0) return;
       setBusy(true);
       busyRef.current = true;
+      void playMinigameMove();
       const cell = boardRef.current[r][c];
       if (cell.special !== 'none') {
         const step = activateSpecialOnce(boardRef.current, { r, c });
@@ -455,7 +471,7 @@ export function MinigameScreen({ navigation }: Props) {
           setHammers((h) => h - 1);
           setHammerMode(false);
           applyScore(total, true);
-          setHint('Martelo usado');
+          setHint(t('minigame.hammerUsed'));
           setBusy(false);
           busyRef.current = false;
           return;
@@ -467,7 +483,7 @@ export function MinigameScreen({ navigation }: Props) {
       setHammers((h) => h - 1);
       setHammerMode(false);
       applyScore(total, true);
-      setHint('Martelo usado');
+      setHint(t('minigame.hammerUsed'));
       setBusy(false);
       busyRef.current = false;
       return;
@@ -476,12 +492,12 @@ export function MinigameScreen({ navigation }: Props) {
     const sel = selectedRef.current;
     if (!sel) {
       setSelected({ r, c });
-      setHint('Arraste ou toque numa vizinha');
+      setHint(t('minigame.dragNeighbor'));
       return;
     }
     if (sel.r === r && sel.c === c) {
       setSelected(null);
-      setHint('Arraste pedras para formar 3 ou mais');
+      setHint(t('minigame.drag'));
       return;
     }
     if (!isAdjacent(sel, { r, c })) {
@@ -601,7 +617,7 @@ export function MinigameScreen({ navigation }: Props) {
     busyRef.current = false;
     setPopping(new Set());
     setFlash(null);
-    setHint('Arraste pedras para formar 3 ou mais');
+    setHint(t('minigame.drag'));
     dragTx.setValue(0);
     dragTy.setValue(0);
   };
@@ -618,6 +634,39 @@ export function MinigameScreen({ navigation }: Props) {
     return (
       <View style={[styles.wrap, styles.gateCenter]}>
         <ActivityIndicator color="#5ce1ff" size="large" />
+      </View>
+    );
+  }
+
+  const introWidth = introBar.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['4%', '100%'],
+  });
+
+  if (intro) {
+    return (
+      <View style={styles.wrap}>
+        <BinaryRainBackground />
+        <View style={[styles.decryptWrap, { paddingTop: Math.max(insets.top, 28) }]}>
+          <Pressable
+            onPress={() => navigation.goBack()}
+            style={styles.backBtn}
+            hitSlop={12}
+          >
+            <Ionicons name="chevron-back" size={28} color="#fff" />
+          </Pressable>
+          <View style={styles.decryptBody}>
+            <View style={styles.decryptChip}>
+              <Ionicons name="hardware-chip" size={52} color="#5ce1ff" />
+            </View>
+            <Text style={styles.decryptKicker}>{t('minigame.decrypting')}</Text>
+            <Text style={styles.decryptFile}>{t('minigame.decryptFile')}</Text>
+            <View style={styles.decryptBar}>
+              <Animated.View style={[styles.decryptBarFill, { width: introWidth }]} />
+            </View>
+            <Text style={styles.decryptHint}>{t('minigame.decryptReady')}</Text>
+          </View>
+        </View>
       </View>
     );
   }
@@ -835,9 +884,7 @@ export function MinigameScreen({ navigation }: Props) {
             if (hammers <= 0 || busy || won) return;
             setHammerMode((v) => !v);
             setHint(
-              hammerMode
-                ? 'Arraste pedras para formar 3 ou mais'
-                : 'Toque numa peça para destruir',
+              hammerMode ? t('minigame.drag') : t('minigame.tapDestroy'),
             );
           }}
           style={[styles.booster, hammerMode && styles.boosterActive]}
@@ -851,9 +898,9 @@ export function MinigameScreen({ navigation }: Props) {
 
       {lost ? (
         <View style={styles.overlay}>
-          <Text style={styles.overlayTitle}>Falha na descriptografia</Text>
+          <Text style={styles.overlayTitle}>{t('minigame.decryptFail')}</Text>
           <Pressable style={styles.retryBtn} onPress={retry}>
-            <Text style={styles.retryText}>Tentar de novo</Text>
+            <Text style={styles.retryText}>{t('common.retry')}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -864,6 +911,59 @@ export function MinigameScreen({ navigation }: Props) {
 const styles = StyleSheet.create({
   wrap: { flex: 1, backgroundColor: '#0a0a0c' },
   gateCenter: { alignItems: 'center', justifyContent: 'center' },
+  decryptWrap: { flex: 1 },
+  decryptBody: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 36,
+    paddingBottom: 80,
+  },
+  decryptChip: {
+    width: 108,
+    height: 108,
+    borderRadius: 28,
+    borderWidth: 1.5,
+    borderColor: 'rgba(92,225,255,0.45)',
+    backgroundColor: 'rgba(92,225,255,0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 28,
+  },
+  decryptKicker: {
+    color: '#5ce1ff',
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: 3,
+    textTransform: 'uppercase',
+  },
+  decryptFile: {
+    color: '#fff',
+    fontSize: 22,
+    fontWeight: '800',
+    marginTop: 10,
+    fontVariant: ['tabular-nums'],
+  },
+  decryptBar: {
+    marginTop: 28,
+    width: '100%',
+    maxWidth: 280,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    overflow: 'hidden',
+  },
+  decryptBarFill: {
+    height: '100%',
+    borderRadius: 4,
+    backgroundColor: '#5ce1ff',
+  },
+  decryptHint: {
+    color: 'rgba(255,255,255,0.55)',
+    fontSize: 13,
+    marginTop: 16,
+    letterSpacing: 1.2,
+  },
   top: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -8,6 +8,7 @@ import {
 } from '../../settings/storage';
 import { savePhoneSettings, type PhoneSettings } from '../storage';
 import { PhoneAppHeader } from '../PhoneChrome';
+import { useI18n } from '../../i18n/I18nContext';
 
 type Props = {
   onBack: () => void;
@@ -16,6 +17,7 @@ type Props = {
 };
 
 export function SettingsPhoneApp({ onBack, phone, onPhoneChange }: Props) {
+  const { t } = useI18n();
   const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
 
   useEffect(() => {
@@ -37,9 +39,9 @@ export function SettingsPhoneApp({ onBack, phone, onPhoneChange }: Props) {
 
   return (
     <View style={styles.wrap}>
-      <PhoneAppHeader title="Ajustes" onBack={onBack} tint="#2a2a2e" />
+      <PhoneAppHeader title={t('app.settings')} onBack={onBack} tint="#2a2a2e" />
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.section}>REDE</Text>
+        <Text style={styles.section}>{t('phone.network')}</Text>
         <View style={styles.card}>
           <Row
             label="Wi-Fi"
@@ -54,7 +56,7 @@ export function SettingsPhoneApp({ onBack, phone, onPhoneChange }: Props) {
           />
           <View style={styles.divider} />
           <Row
-            label="Dados móveis"
+            label={t('phone.mobileData')}
             right={
               <Switch
                 value={phone.cellular}
@@ -66,9 +68,9 @@ export function SettingsPhoneApp({ onBack, phone, onPhoneChange }: Props) {
           />
         </View>
 
-        <Text style={styles.section}>TELA</Text>
+        <Text style={styles.section}>{t('phone.screen')}</Text>
         <View style={styles.card}>
-          <Text style={styles.brightCaption}>Brilho</Text>
+          <Text style={styles.brightCaption}>{t('phone.brightness')}</Text>
           <View style={styles.brightRow}>
             <Ionicons name="sunny-outline" size={16} color="#8e8e93" />
             <View
@@ -97,10 +99,10 @@ export function SettingsPhoneApp({ onBack, phone, onPhoneChange }: Props) {
           </View>
         </View>
 
-        <Text style={styles.section}>SOM</Text>
+        <Text style={styles.section}>{t('phone.sound')}</Text>
         <View style={styles.card}>
           <Row
-            label="Sons do aparelho"
+            label={t('phone.deviceSounds')}
             right={
               <Switch
                 value={appSettings?.soundEnabled ?? true}
@@ -112,13 +114,13 @@ export function SettingsPhoneApp({ onBack, phone, onPhoneChange }: Props) {
           />
         </View>
 
-        <Text style={styles.section}>SOBRE</Text>
+        <Text style={styles.section}>{t('settings.about')}</Text>
         <View style={styles.card}>
-          <Row label="Aparelho" right={<Text style={styles.meta}>Darksoot Phone</Text>} />
+          <Row label={t('phone.device')} right={<Text style={styles.meta}>Darksoot Phone</Text>} />
           <View style={styles.divider} />
-          <Row label="Sistema" right={<Text style={styles.meta}>Darksoot 1.0</Text>} />
+          <Row label={t('phone.system')} right={<Text style={styles.meta}>Darksoot 1.0</Text>} />
           <View style={styles.divider} />
-          <Row label="Modelo" right={<Text style={styles.meta}>Mini</Text>} />
+          <Row label={t('phone.model')} right={<Text style={styles.meta}>Mini</Text>} />
         </View>
       </ScrollView>
     </View>

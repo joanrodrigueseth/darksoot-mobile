@@ -20,24 +20,17 @@ import {
 } from '../profile/storage';
 import { notifyError } from '../notify/AppNotify';
 import { formatApiError } from '../api/errors';
+import { useI18n } from '../i18n/I18nContext';
+import { setStoryPlayerName } from '../i18n/translate';
 import type { RootStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'PlayerSetup'>;
 
 const ACCENT = '#5ce1ff';
 
-const GENDER_OPTIONS: { id: PlayerGender; label: string }[] = [
-  { id: 'man', label: 'Homem' },
-  { id: 'woman', label: 'Mulher' },
-];
-
-const ATTRACTION_OPTIONS: { id: Attraction; label: string }[] = [
-  { id: 'men', label: 'Homens' },
-  { id: 'women', label: 'Mulheres' },
-];
-
 export function PlayerSetupScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
+  const { t } = useI18n();
   const [name, setName] = useState('');
   const [gender, setGender] = useState<PlayerGender | null>(null);
   const [attraction, setAttraction] = useState<Attraction | null>(null);
@@ -65,6 +58,7 @@ export function PlayerSetupScreen({ navigation }: Props) {
         attraction,
         setupComplete: true,
       });
+      setStoryPlayerName(displayName);
       try {
         await updateDisplayName(displayName);
       } catch {
@@ -73,8 +67,8 @@ export function PlayerSetupScreen({ navigation }: Props) {
       navigation.replace('Inbox');
     } catch (e) {
       notifyError(
-        'Erro',
-        formatApiError(e, 'Não foi possível salvar'),
+        t('error'),
+        formatApiError(e, t('setup.saveFail')),
       );
     } finally {
       setSaving(false);
@@ -96,19 +90,16 @@ export function PlayerSetupScreen({ navigation }: Props) {
         ]}
         keyboardShouldPersistTaps="handled"
       >
-        <Text style={styles.kicker}>ANTES DE COMEÇAR</Text>
-        <Text style={styles.title}>Quem é você nesta história?</Text>
-        <Text style={styles.subtitle}>
-          Seu nome entra nas mensagens. Gênero e preferência ajudam a
-          personalizar o capítulo.
-        </Text>
+        <Text style={styles.kicker}>{t('setup.kicker')}</Text>
+        <Text style={styles.title}>{t('setup.title')}</Text>
+        <Text style={styles.subtitle}>{t('setup.subtitle')}</Text>
 
-        <Text style={styles.label}>Seu nome</Text>
+        <Text style={styles.label}>{t('setup.name')}</Text>
         <TextInput
           style={styles.input}
           value={name}
           onChangeText={setName}
-          placeholder="Digite seu nome"
+          placeholder={t('setup.namePlaceholder')}
           placeholderTextColor="#6a6a70"
           maxLength={24}
           autoCapitalize="words"
@@ -116,9 +107,12 @@ export function PlayerSetupScreen({ navigation }: Props) {
           returnKeyType="done"
         />
 
-        <Text style={[styles.label, styles.labelSpaced]}>Você é:</Text>
+        <Text style={[styles.label, styles.labelSpaced]}>{t('setup.youAre')}</Text>
         <View style={styles.row}>
-          {GENDER_OPTIONS.map((opt) => {
+          {([
+            { id: 'man' as const, label: t('setup.man') },
+            { id: 'woman' as const, label: t('setup.woman') },
+          ]).map((opt) => {
             const active = gender === opt.id;
             return (
               <Pressable
@@ -141,10 +135,13 @@ export function PlayerSetupScreen({ navigation }: Props) {
         </View>
 
         <Text style={[styles.label, styles.labelSpaced]}>
-          Você prefere se relacionar com:
+          {t('setup.relate')}
         </Text>
         <View style={styles.row}>
-          {ATTRACTION_OPTIONS.map((opt) => {
+          {([
+            { id: 'men' as const, label: t('setup.men') },
+            { id: 'women' as const, label: t('setup.women') },
+          ]).map((opt) => {
             const active = attraction === opt.id;
             return (
               <Pressable
@@ -176,7 +173,7 @@ export function PlayerSetupScreen({ navigation }: Props) {
           ]}
         >
           <Text style={styles.continueText}>
-            {saving ? 'Salvando…' : 'Continuar'}
+            {saving ? t('profile.saving') : t('setup.continue')}
           </Text>
         </Pressable>
       </ScrollView>

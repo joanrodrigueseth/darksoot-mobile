@@ -19,6 +19,8 @@ import {
 } from '../covers/catalog';
 import { useAppTheme } from '../theme/ThemeContext';
 import { CoverPreviewModal } from './CoverPreviewModal';
+import { GemIcon } from './GemIcon';
+import { useI18n } from '../i18n/I18nContext';
 
 type Props = {
   visible: boolean;
@@ -49,6 +51,7 @@ export function CoverPickerModal({
 }: Props) {
   const insets = useSafeAreaInsets();
   const { colors } = useAppTheme();
+  const { t } = useI18n();
   const owned = useMemo(() => new Set(ownedIds), [ownedIds]);
   const [preview, setPreview] = useState<ProfileCover | null>(null);
 
@@ -64,9 +67,9 @@ export function CoverPickerModal({
           <Pressable onPress={onClose} hitSlop={10} style={styles.iconBtn}>
             <Ionicons name="close" size={26} color={colors.text} />
           </Pressable>
-          <Text style={[styles.title, { color: colors.text }]}>Capas</Text>
+          <Text style={[styles.title, { color: colors.text }]}>{t('shop.covers')}</Text>
           <View style={[styles.gemsPill, { backgroundColor: colors.surface }]}>
-            <Ionicons name="diamond" size={14} color={colors.cyan} />
+            <GemIcon size={14} />
             <Text style={[styles.gemsText, { color: colors.text }]}>{gems}</Text>
           </View>
         </View>
@@ -100,12 +103,18 @@ export function CoverPickerModal({
                   <View style={styles.activeBadge}>
                     <Ionicons name="checkmark" size={14} color="#0a0a0c" />
                   </View>
-                ) : !isOwned ? (
+                ) : null}
+                {isOwned ? (
+                  <View style={styles.ownedBadge}>
+                    <Text style={styles.ownedBadgeText}>{t('shop.coverOwned')}</Text>
+                  </View>
+                ) : (
                   <View style={styles.lockBadge}>
                     <Ionicons name="lock-closed" size={11} color="#fff" />
                     <Text style={styles.lockText}>{COVER_PRICE}</Text>
+                    <GemIcon size={12} />
                   </View>
-                ) : null}
+                )}
               </Pressable>
             );
           }}
@@ -120,14 +129,24 @@ export function CoverPickerModal({
             preview
               ? owned.has(preview.id)
                 ? activeId === preview.id
-                  ? 'Em uso'
-                  : 'Usar capa'
-                : `Comprar · ${COVER_PRICE} gemas`
+                  ? t('shop.inUse')
+                  : t('shop.useCover')
+                : t('shop.buy')
               : ''
           }
           primaryDisabled={
             preview != null && owned.has(preview.id) && activeId === preview.id
           }
+          primaryVariant={
+            preview
+              ? owned.has(preview.id)
+                ? activeId === preview.id
+                  ? 'active'
+                  : 'apply'
+                : 'buy'
+              : 'apply'
+          }
+          primaryPrice={COVER_PRICE}
           onPrimary={
             preview
               ? () => {
@@ -210,10 +229,24 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   lockText: { color: '#fff', fontSize: 11, fontWeight: '700' },
-  activeBadge: {
+  ownedBadge: {
     position: 'absolute',
     right: 6,
     bottom: 6,
+    backgroundColor: '#5ce1ff',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  ownedBadgeText: {
+    color: '#0a0a0c',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  activeBadge: {
+    position: 'absolute',
+    right: 6,
+    top: 6,
     width: 22,
     height: 22,
     borderRadius: 11,

@@ -4,22 +4,30 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useAppTheme } from '../theme/ThemeContext';
+import { useI18n } from '../i18n/I18nContext';
 import type { AppColors } from '../theme/colors';
 
 export type HomeTab = 'messages' | 'minigame' | 'profile' | 'apps' | 'shop';
 
 type TabDef = {
   id: HomeTab;
-  label: string;
   icon: keyof typeof Ionicons.glyphMap;
 };
 
+const TAB_LABEL: Record<HomeTab, 'nav.messages' | 'nav.minigame' | 'nav.profile' | 'nav.apps' | 'nav.shop'> = {
+  messages: 'nav.messages',
+  minigame: 'nav.minigame',
+  profile: 'nav.profile',
+  apps: 'nav.apps',
+  shop: 'nav.shop',
+};
+
 const TABS: TabDef[] = [
-  { id: 'messages', label: 'MENSAGENS', icon: 'chatbubble-ellipses-outline' },
-  { id: 'minigame', label: 'MINIGAME', icon: 'play-outline' },
-  { id: 'profile', label: 'PERFIL', icon: 'person-outline' },
-  { id: 'apps', label: 'APPS', icon: 'grid-outline' },
-  { id: 'shop', label: 'LOJA', icon: 'storefront-outline' },
+  { id: 'messages', icon: 'chatbubble-ellipses-outline' },
+  { id: 'minigame', icon: 'play-outline' },
+  { id: 'profile', icon: 'person-outline' },
+  { id: 'apps', icon: 'grid-outline' },
+  { id: 'shop', icon: 'storefront-outline' },
 ];
 
 const GLOW_SIZE = 58;
@@ -39,6 +47,7 @@ function NavTab({
   colors,
   styles,
   glowColors,
+  label,
 }: {
   tab: TabDef;
   isActive: boolean;
@@ -47,6 +56,7 @@ function NavTab({
   colors: AppColors;
   styles: ReturnType<typeof createStyles>;
   glowColors: [string, string, string];
+  label: string;
 }) {
   return (
     <Pressable
@@ -82,7 +92,7 @@ function NavTab({
         style={[styles.label, isActive && styles.labelActive]}
         numberOfLines={1}
       >
-        {tab.label}
+        {label}
       </Text>
     </Pressable>
   );
@@ -91,6 +101,7 @@ function NavTab({
 export function BottomNav({ active, onChange, badges }: Props) {
   const insets = useSafeAreaInsets();
   const { colors, scheme } = useAppTheme();
+  const { t } = useI18n();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
   const glowColors = useMemo((): [string, string, string] => {
@@ -123,6 +134,7 @@ export function BottomNav({ active, onChange, badges }: Props) {
             colors={colors}
             styles={styles}
             glowColors={glowColors}
+            label={t(TAB_LABEL[tab.id])}
           />
         ))}
       </View>

@@ -1,15 +1,18 @@
 import * as SecureStore from 'expo-secure-store';
-import { PLAYER_PHONE } from '../characters/assets';
+import { PLAYER_PHONE, playerPhone } from '../characters/assets';
 
 const KEY = 'darksoot_profile_v1';
 
 export type Attraction = 'men' | 'women';
 export type PlayerGender = 'man' | 'woman';
 
+export const MAX_PROFILE_LINKS = 3;
+
 export type UserProfile = {
   displayName: string;
   bio: string;
-  link: string;
+  /** Até 3 links públicos. */
+  links: string[];
   phone: string;
   pronouns: string;
   zodiac: string;
@@ -30,7 +33,7 @@ export type UserProfile = {
 export const DEFAULT_PROFILE: UserProfile = {
   displayName: 'Mc',
   bio: '',
-  link: '',
+  links: [],
   phone: PLAYER_PHONE,
   pronouns: '',
   zodiac: '',
@@ -44,19 +47,30 @@ export const DEFAULT_PROFILE: UserProfile = {
   gallery: [],
 };
 
+export function sanitizeLinks(raw: unknown, fallback = ''): string[] {
+  const fromArray = Array.isArray(raw)
+    ? raw.map((item) => String(item ?? '').trim())
+    : [];
+  const legacy = fallback.trim();
+  const merged = fromArray.length > 0 ? fromArray : legacy ? [legacy] : [];
+  return merged.filter(Boolean).slice(0, MAX_PROFILE_LINKS);
+}
+
 function normalizePlayerPhone(raw: string | undefined): string {
   const phone = raw?.trim() ?? '';
-  if (!phone) return PLAYER_PHONE;
+  if (!phone) return playerPhone();
   // Números antigos do catálogo: "+55 11 986 553"
-  if (/^\+55 \d{2} \d{3} \d{3}$/.test(phone)) return PLAYER_PHONE;
-  return phone;
+  if (/^\+\d{1,3} \d{2} \d{3} \d{3}$/.test(phone)) return playerPhone();
+  return playerPhone(phone);
 }
 
 export async function loadProfile(): Promise<UserProfile> {
   try {
     const raw = await SecureStore.getItemAsync(KEY);
-    if (!raw) return { ...DEFAULT_PROFILE };
-    const parsed = JSON.parse(raw) as Partial<UserProfile>;
+    if (!raw) return { ...DEFAULT_PROFILE, phone: playerPhone() };
+    const parsed = JSON.parse(raw) as Partial<UserProfile> & {
+      link?: string;
+    };
     const attraction =
       parsed.attraction === 'men' || parsed.attraction === 'women'
         ? parsed.attraction
@@ -70,7 +84,7 @@ export async function loadProfile(): Promise<UserProfile> {
       displayName:
         parsed.displayName?.trim() || DEFAULT_PROFILE.displayName,
       bio: parsed.bio ?? '',
-      link: parsed.link ?? '',
+      links: sanitizeLinks(parsed.links, parsed.link ?? ''),
       phone,
       pronouns: parsed.pronouns ?? '',
       zodiac: parsed.zodiac ?? '',
@@ -89,7 +103,7 @@ export async function loadProfile(): Promise<UserProfile> {
     }
     return profile;
   } catch {
-    return { ...DEFAULT_PROFILE };
+    return { ...DEFAULT_PROFILE, phone: playerPhone() };
   }
 }
 
@@ -99,8 +113,10 @@ export async function saveProfile(profile: UserProfile): Promise<void> {
     JSON.stringify({
       displayName: profile.displayName.trim() || DEFAULT_PROFILE.displayName,
       bio: profile.bio,
-      link: profile.link.trim(),
-      phone: profile.phone.trim(),
+      links: (profile.links ?? [])
+        .map((item) => String(item ?? '').trim())
+        .slice(0, MAX_PROFILE_LINKS),
+      phone: normalizePlayerPhone(profile.phone),
       pronouns: profile.pronouns.trim(),
       zodiac: profile.zodiac.trim(),
       zodiacSymbol: profile.zodiacSymbol.trim(),

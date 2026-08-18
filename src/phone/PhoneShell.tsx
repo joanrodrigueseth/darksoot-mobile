@@ -28,10 +28,13 @@ import {
   savePhoneSettings,
   type PhoneSettings,
 } from './storage';
+import { useI18n } from '../i18n/I18nContext';
 import type { PhoneAppId, PhoneRoute } from './types';
 import { useVpn } from '../vpn/VpnContext';
+import { playPhoneNav } from '../audio/sounds';
 
 export function PhoneShell() {
+  const { t } = useI18n();
   const [locked, setLocked] = useState(true);
   const [route, setRoute] = useState<PhoneRoute | null>(null);
   const [recents, setRecents] = useState<PhoneAppId[]>([]);
@@ -52,6 +55,7 @@ export function PhoneShell() {
   const wallpaper = DEFAULT_WALLPAPER;
 
   const openApp = useCallback((id: PhoneAppId, params: Record<string, string> = {}) => {
+    void playPhoneNav();
     setShowRecents(false);
     setRoute({ id, params });
     setRecents((prev) => [id, ...prev.filter((x) => x !== id)].slice(0, 8));
@@ -203,7 +207,7 @@ export function PhoneShell() {
           <Pressable
             onPress={goBack}
             style={({ pressed }) => [styles.navBtn, pressed && styles.pressed]}
-            accessibilityLabel="Voltar"
+            accessibilityLabel={t('common.back')}
           >
             <Ionicons
               name="play-outline"
@@ -218,7 +222,7 @@ export function PhoneShell() {
               goHome();
             }}
             style={({ pressed }) => [styles.navBtn, pressed && styles.pressed]}
-            accessibilityLabel="Início"
+            accessibilityLabel={t('phone.home')}
           >
             <View style={styles.homeDot} />
           </Pressable>
@@ -228,7 +232,7 @@ export function PhoneShell() {
               setShowRecents((v) => !v);
             }}
             style={({ pressed }) => [styles.navBtn, pressed && styles.pressed]}
-            accessibilityLabel="Recentes"
+            accessibilityLabel={t('dialer.recents')}
           >
             <View style={styles.recentsSq} />
           </Pressable>

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useI18n } from '../../i18n/I18nContext';
 
 const KEYS: { d: string; l: string }[][] = [
   [
@@ -40,6 +41,7 @@ function nowLabel() {
 }
 
 export function DialerPhoneApp({ onBack, callName, callNumber }: Props) {
+  const { t } = useI18n();
   const [digits, setDigits] = useState(callNumber ?? '');
   const [calling, setCalling] = useState(Boolean(callName || callNumber));
   const [tab, setTab] = useState<'recents' | 'keypad'>('keypad');
@@ -54,8 +56,8 @@ export function DialerPhoneApp({ onBack, callName, callNumber }: Props) {
 
   const displayName = useMemo(() => {
     if (callName) return callName;
-    return digits || 'Desconhecido';
-  }, [callName, digits]);
+    return digits || t('dialer.unknown');
+  }, [callName, digits, t]);
 
   const startCall = (who: string, number: string) => {
     if (!number && !who) return;
@@ -81,7 +83,7 @@ export function DialerPhoneApp({ onBack, callName, callNumber }: Props) {
         />
         <View style={styles.callBody}>
           <Text style={styles.callLabel}>
-            {muted ? 'Microfone desligado' : 'Chamando…'}
+            {muted ? t('dialer.micOff') : t('call.calling')}
           </Text>
           <View style={styles.avatarRing}>
             <View style={styles.avatar}>
@@ -94,19 +96,19 @@ export function DialerPhoneApp({ onBack, callName, callNumber }: Props) {
         <View style={styles.callActions}>
           <CallTool
             icon={muted ? 'mic-off' : 'mic'}
-            label="Mudo"
+            label={t('dialer.mute')}
             on={muted}
             onPress={() => setMuted((v) => !v)}
           />
           <CallTool
             icon="keypad"
-            label="Teclado"
+            label={t('dialer.keypad')}
             on={false}
             onPress={() => {}}
           />
           <CallTool
             icon={speaker ? 'volume-high' : 'volume-medium'}
-            label="Viva-voz"
+            label={t('dialer.speaker')}
             on={speaker}
             onPress={() => setSpeaker((v) => !v)}
           />
@@ -131,12 +133,12 @@ export function DialerPhoneApp({ onBack, callName, callNumber }: Props) {
       <View style={styles.topTabs}>
         <Pressable onPress={() => setTab('recents')} style={styles.topTab}>
           <Text style={[styles.topTabText, tab === 'recents' && styles.topTabOn]}>
-            Recentes
+            {t('dialer.recents')}
           </Text>
         </Pressable>
         <Pressable onPress={() => setTab('keypad')} style={styles.topTab}>
           <Text style={[styles.topTabText, tab === 'keypad' && styles.topTabOn]}>
-            Teclado
+            {t('dialer.keypad')}
           </Text>
         </Pressable>
       </View>
@@ -145,8 +147,8 @@ export function DialerPhoneApp({ onBack, callName, callNumber }: Props) {
         recents.length === 0 ? (
           <View style={styles.empty}>
             <Ionicons name="time-outline" size={36} color="#5a6" />
-            <Text style={styles.emptyTitle}>Sem chamadas</Text>
-            <Text style={styles.emptyHint}>As ligações deste aparelho aparecem aqui.</Text>
+            <Text style={styles.emptyTitle}>{t('dialer.noCalls')}</Text>
+            <Text style={styles.emptyHint}>{t('dialer.empty')}</Text>
           </View>
         ) : (
           <ScrollView contentContainerStyle={styles.recentList}>
@@ -161,7 +163,7 @@ export function DialerPhoneApp({ onBack, callName, callNumber }: Props) {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.recentWho}>{r.who}</Text>
-                  <Text style={styles.recentMeta}>saída · {r.at}</Text>
+                  <Text style={styles.recentMeta}>{t('dialer.outgoing')} · {r.at}</Text>
                 </View>
                 <Ionicons name="information-circle-outline" size={20} color="#8e8e93" />
               </Pressable>
@@ -175,7 +177,7 @@ export function DialerPhoneApp({ onBack, callName, callNumber }: Props) {
               {digits || ' '}
             </Text>
             {digits.length >= 3 ? (
-              <Text style={styles.addHint}>Adicionar número</Text>
+              <Text style={styles.addHint}>{t('dialer.addNumber')}</Text>
             ) : null}
           </View>
           <View style={styles.pad}>

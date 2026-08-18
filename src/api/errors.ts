@@ -1,12 +1,13 @@
-/** Maps known API error strings/codes to PT-BR user copy. */
-const ERROR_COPY: Record<string, string> = {
-  MINIGAME_LOCKED:
-    'O minigame só fica disponível com um objetivo ativo — por exemplo, descriptografar o pendrive.',
-  'Minigame not unlocked':
-    'O minigame só fica disponível com um objetivo ativo — por exemplo, descriptografar o pendrive.',
-  UNAUTHORIZED: 'Sessão expirada. Reinicie o app e tente de novo.',
-  FORBIDDEN: 'Você não tem permissão para esta ação.',
-  NOT_FOUND: 'Conteúdo não encontrado.',
+import { t } from '../i18n';
+import type { UiKey } from '../i18n/ui';
+
+/** Maps known API error strings/codes to i18n keys. */
+const ERROR_KEYS: Record<string, UiKey> = {
+  MINIGAME_LOCKED: 'error.minigameLocked',
+  'Minigame not unlocked': 'error.minigameLocked',
+  UNAUTHORIZED: 'error.session',
+  FORBIDDEN: 'error.forbidden',
+  NOT_FOUND: 'error.notFound',
 };
 
 function extractErrorPayload(body: string): {
@@ -40,25 +41,26 @@ function extractErrorPayload(body: string): {
  */
 export function formatHttpError(status: number, body: string): string {
   const { code, message } = extractErrorPayload(body);
-  if (code && ERROR_COPY[code]) return ERROR_COPY[code];
-  if (message && ERROR_COPY[message]) return ERROR_COPY[message];
+  if (code && ERROR_KEYS[code]) return t(ERROR_KEYS[code]);
+  if (message && ERROR_KEYS[message]) return t(ERROR_KEYS[message]);
   if (message && !/^[\s{[]/.test(message) && message.length < 180) {
     return message;
   }
-  if (status === 400) return 'Não foi possível concluir esta ação.';
-  if (status === 401) return ERROR_COPY.UNAUTHORIZED;
-  if (status === 403) return ERROR_COPY.FORBIDDEN;
-  if (status === 404) return ERROR_COPY.NOT_FOUND;
-  if (status >= 500) return 'Servidor indisponível. Tente novamente em instantes.';
-  return 'Algo deu errado. Tente novamente.';
+  if (status === 400) return t('error.action');
+  if (status === 401) return t('error.session');
+  if (status === 403) return t('error.forbidden');
+  if (status === 404) return t('error.notFound');
+  if (status >= 500) return t('error.server');
+  return t('error.generic');
 }
 
 /** Formats unknown thrown values (Error, string, etc.) for toasts. */
 export function formatApiError(
   err: unknown,
-  fallback = 'Algo deu errado. Tente novamente.',
+  fallback?: string,
 ): string {
-  if (!(err instanceof Error) || !err.message.trim()) return fallback;
+  const fb = fallback ?? t('error.generic');
+  if (!(err instanceof Error) || !err.message.trim()) return fb;
 
   const raw = err.message.trim();
 
@@ -68,10 +70,8 @@ export function formatApiError(
     return formatHttpError(Number(legacy[1]), legacy[2]);
   }
 
-  // Already a known key
-  if (ERROR_COPY[raw]) return ERROR_COPY[raw];
+  if (ERROR_KEYS[raw]) return t(ERROR_KEYS[raw]);
 
-  // JSON blob without status
   if (raw.startsWith('{') || raw.startsWith('[')) {
     return formatHttpError(0, raw);
   }

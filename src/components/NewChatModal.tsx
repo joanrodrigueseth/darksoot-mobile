@@ -13,6 +13,9 @@ import type { Contact } from '../api/client';
 import { CharacterAvatar } from './CharacterAvatar';
 import { useAppTheme } from '../theme/ThemeContext';
 import { Fonts } from '../theme/fonts';
+import { useI18n } from '../i18n/I18nContext';
+import { translateStatus, isContactOnline } from '../i18n/translate';
+import { localeTag } from '../i18n';
 
 type Props = {
   visible: boolean;
@@ -24,13 +27,13 @@ type Props = {
 export function NewChatModal({ visible, contacts, onClose, onSelect }: Props) {
   const insets = useSafeAreaInsets();
   const { colors } = useAppTheme();
+  const { t, lang } = useI18n();
   const sorted = useMemo(
     () =>
-      [...contacts].sort((a, b) => {
-        if (a.unlocked !== b.unlocked) return a.unlocked ? -1 : 1;
-        return a.name.localeCompare(b.name, 'pt');
-      }),
-    [contacts],
+      [...contacts]
+        .filter((c) => c.unlocked)
+        .sort((a, b) => a.name.localeCompare(b.name, localeTag(lang))),
+    [contacts, lang],
   );
 
   return (
@@ -50,7 +53,7 @@ export function NewChatModal({ visible, contacts, onClose, onSelect }: Props) {
             <Ionicons name="close" size={26} color={colors.text} />
           </Pressable>
           <Text style={[styles.title, { color: colors.text }]}>
-            Nova conversa
+            {t('inbox.newChat')}
           </Text>
           <View style={styles.iconBtn} />
         </View>
@@ -62,44 +65,37 @@ export function NewChatModal({ visible, contacts, onClose, onSelect }: Props) {
               style={({ pressed }) => [
                 styles.row,
                 { borderBottomColor: colors.border },
-                !c.unlocked && styles.locked,
                 pressed && { backgroundColor: colors.surface },
               ]}
             >
-              {c.unlocked ? (
+              <View style={styles.avatarWrap}>
                 <CharacterAvatar
                   avatarKey={c.avatarKey}
                   name={c.name}
-                  size={48}
+                  size={64}
                 />
-              ) : (
-                <View
-                  style={[styles.lockAvatar, { backgroundColor: colors.surface }]}
-                >
-                  <Ionicons
-                    name="lock-closed"
-                    size={20}
-                    color={colors.textMuted}
+                {isContactOnline(c.status) ? (
+                  <View
+                    style={[
+                      styles.onlineDot,
+                      { borderColor: colors.bg },
+                    ]}
                   />
-                </View>
-              )}
+                ) : null}
+              </View>
               <View style={styles.meta}>
                 <Text style={[styles.name, { color: colors.text }]}>
                   {c.name}
                 </Text>
                 <Text style={[styles.sub, { color: colors.textMuted }]}>
-                  {c.unlocked
-                    ? c.status || 'Disponível'
-                    : 'Disponível em capítulos futuros'}
+                  {translateStatus(c.status) || t('chat.available')}
                 </Text>
               </View>
-              {c.unlocked ? (
-                <Ionicons
-                  name="chevron-forward"
-                  size={18}
-                  color={colors.textMuted}
-                />
-              ) : null}
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={colors.textMuted}
+              />
             </Pressable>
           ))}
         </ScrollView>
@@ -133,19 +129,25 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 12,
+    paddingVertical: 14,
+    gap: 14,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  locked: { opacity: 0.5 },
-  lockAvatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   meta: { flex: 1 },
-  name: { fontFamily: Fonts.semibold, fontSize: 16 },
-  sub: { fontFamily: Fonts.regular, fontSize: 13, marginTop: 2 },
+  avatarWrap: {
+    width: 64,
+    height: 64,
+  },
+  onlineDot: {
+    position: 'absolute',
+    right: 1,
+    bottom: 1,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: '#34c759',
+    borderWidth: 2.5,
+  },
+  name: { fontFamily: Fonts.semibold, fontSize: 19 },
+  sub: { fontFamily: Fonts.regular, fontSize: 15, marginTop: 3 },
 });

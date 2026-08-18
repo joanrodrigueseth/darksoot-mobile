@@ -1,8 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
   Dimensions,
   Image,
   Modal,
+  PanResponder,
   Pressable,
   StyleSheet,
   Text,
@@ -63,6 +65,7 @@ function VideoPlayerView({
   source: MediaItem['source'];
   active: boolean;
 }) {
+  const [paused, setPaused] = useState(false);
   const videoSource = toVideoSource(source);
   const player = useVideoPlayer(videoSource, (p) => {
     p.loop = true;
@@ -71,22 +74,35 @@ function VideoPlayerView({
   });
 
   useEffect(() => {
-    if (active) {
+    if (active && !paused) {
       player.play();
     } else {
       player.pause();
     }
-  }, [active, player]);
+  }, [active, paused, player]);
 
   return (
-    <VideoView
+    <Pressable
       style={styles.media}
-      player={player}
-      contentFit="contain"
-      nativeControls
-      allowsPictureInPicture={false}
-      fullscreenOptions={{ enable: true }}
-    />
+      onPress={() => setPaused((p) => !p)}
+      accessibilityRole="button"
+      accessibilityLabel={paused ? 'Reproduzir' : 'Pausar'}
+    >
+      <VideoView
+        style={StyleSheet.absoluteFill}
+        player={player}
+        contentFit="contain"
+        nativeControls={false}
+        pointerEvents="none"
+        allowsPictureInPicture={false}
+        fullscreenOptions={{ enable: false }}
+      />
+      {paused ? (
+        <View style={styles.pauseHint} pointerEvents="none">
+          <Ionicons name="play" size={36} color="#fff" />
+        </View>
+      ) : null}
+    </Pressable>
   );
 }
 
@@ -99,30 +115,89 @@ export function MediaViewerModal({
   const insets = useSafeAreaInsets();
   const safeItems = useMemo(() => items.filter(Boolean), [items]);
   const [index, setIndex] = useState(initialIndex);
+  const dragX = useRef(new Animated.Value(0)).current;
+  const count = safeItems.length;
 
   useEffect(() => {
     if (visible) {
       const clamped = Math.max(
         0,
-        Math.min(initialIndex, Math.max(safeItems.length - 1, 0)),
+        Math.min(initialIndex, Math.max(count - 1, 0)),
       );
       setIndex(clamped);
+      dragX.setValue(0);
     }
-  }, [visible, initialIndex, safeItems.length]);
+  }, [visible, initialIndex, count, dragX]);
 
-  if (!visible || safeItems.length === 0) {
+  const goPrev = () => {
+    if (count < 2) return;
+    setIndex((i) => (i - 1 + count) % count);
+  };
+  const goNext = () => {
+    if (count < 2) return;
+    setIndex((i) => (i + 1) % count);
+  };
+
+  const finishSwipe = (dir: -1 | 1) => {
+    Animated.timing(dragX, {
+      toValue: dir * -WIN_W,
+      duration: 180,
+      useNativeDriver: true,
+    }).start(() => {
+      setIndex((i) => {
+        if (count < 2) return i;
+        return dir > 0 ? (i + 1) % count : (i - 1 + count) % count;
+      });
+      dragX.setValue(0);
+    });
+  };
+  const finishSwipeRef = useRef(finishSwipe);
+  finishSwipeRef.current = finishSwipe;
+
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, g) =>
+          count > 1 &&
+          Math.abs(g.dx) > 10 &&
+          Math.abs(g.dx) > Math.abs(g.dy) * 1.15,
+        onPanResponderMove: (_, g) => {
+          dragX.setValue(g.dx);
+        },
+        onPanResponderRelease: (_, g) => {
+          if (count < 2) {
+            dragX.setValue(0);
+            return;
+          }
+          const next = g.dx < -48 || g.vx < -0.45;
+          const prev = g.dx > 48 || g.vx > 0.45;
+          if (next) finishSwipeRef.current(1);
+          else if (prev) finishSwipeRef.current(-1);
+          else {
+            Animated.spring(dragX, {
+              toValue: 0,
+              friction: 8,
+              useNativeDriver: true,
+            }).start();
+          }
+        },
+        onPanResponderTerminate: () => {
+          Animated.spring(dragX, {
+            toValue: 0,
+            friction: 8,
+            useNativeDriver: true,
+          }).start();
+        },
+      }),
+    [count, dragX],
+  );
+
+  if (!visible || count === 0) {
     return null;
   }
 
   const current = safeItems[index] ?? safeItems[0];
-  const hasMany = safeItems.length > 1;
-
-  const goPrev = () => {
-    setIndex((i) => (i - 1 + safeItems.length) % safeItems.length);
-  };
-  const goNext = () => {
-    setIndex((i) => (i + 1) % safeItems.length);
-  };
+  const hasMany = count > 1;
 
   return (
     <Modal
@@ -153,25 +228,35 @@ export function MediaViewerModal({
           <View style={styles.iconBtn} />
         </View>
 
-        <View style={styles.stage}>
-          {current.kind === 'video' ? (
-            <VideoPlayerView
-              key={current.id}
-              source={current.source}
-              active={visible}
-            />
-          ) : (
-            <Image
-              source={toImageSource(current.source)}
-              style={styles.media}
-              resizeMode="contain"
-            />
-          )}
+        <View style={styles.stage} {...pan.panHandlers}>
+          <Animated.View
+            style={[
+              styles.mediaWrap,
+              { transform: [{ translateX: dragX }] },
+            ]}
+          >
+            {current.kind === 'video' ? (
+              <VideoPlayerView
+                key={current.id}
+                source={current.source}
+                active={visible}
+              />
+            ) : (
+              <Image
+                source={toImageSource(current.source)}
+                style={styles.media}
+                resizeMode="contain"
+              />
+            )}
+          </Animated.View>
 
           {hasMany ? (
             <>
               <Pressable
-                onPress={goPrev}
+                onPress={() => {
+                  dragX.setValue(0);
+                  goPrev();
+                }}
                 style={[styles.navHit, styles.navLeft]}
                 accessibilityLabel="Anterior"
               >
@@ -180,7 +265,10 @@ export function MediaViewerModal({
                 </View>
               </Pressable>
               <Pressable
-                onPress={goNext}
+                onPress={() => {
+                  dragX.setValue(0);
+                  goNext();
+                }}
                 style={[styles.navHit, styles.navRight]}
                 accessibilityLabel="Próximo"
               >
@@ -226,6 +314,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  mediaWrap: {
+    width: WIN_W,
+    height: WIN_H * 0.78,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   media: {
     width: WIN_W,
     height: WIN_H * 0.78,
@@ -237,6 +331,7 @@ const styles = StyleSheet.create({
     width: 56,
     justifyContent: 'center',
     alignItems: 'center',
+    zIndex: 3,
   },
   navLeft: { left: 0 },
   navRight: { right: 0 },
@@ -245,6 +340,11 @@ const styles = StyleSheet.create({
     height: 40,
     borderRadius: 20,
     backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pauseHint: {
+    ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
   },

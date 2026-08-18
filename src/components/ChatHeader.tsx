@@ -52,7 +52,7 @@ export function ChatHeader({
 
       <Pressable onPress={onOpenProfile} style={styles.identity}>
         <View style={styles.avatarWrap}>
-          <CharacterAvatar avatarKey={contactId} name={name} size={44} />
+          <CharacterAvatar avatarKey={contactId} name={name} size={52} />
           {online ? (
             <View style={[styles.onlineDot, { borderColor: barBg }]} />
           ) : null}
@@ -101,8 +101,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   avatarWrap: {
-    width: 44,
-    height: 44,
+    width: 52,
+    height: 52,
   },
   onlineDot: {
     position: 'absolute',
@@ -117,11 +117,11 @@ const styles = StyleSheet.create({
   meta: { flex: 1 },
   name: {
     fontFamily: Fonts.semibold,
-    fontSize: 16,
+    fontSize: 18,
   },
   status: {
     fontFamily: Fonts.regular,
-    fontSize: 12,
+    fontSize: 14,
     marginTop: 1,
   },
   pressed: { opacity: 0.75 },

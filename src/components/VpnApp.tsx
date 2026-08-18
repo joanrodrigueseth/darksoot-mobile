@@ -10,6 +10,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { notifySuccess, notifyWarning } from '../notify/AppNotify';
 import { useAppTheme } from '../theme/ThemeContext';
+import { useI18n } from '../i18n/I18nContext';
+import type { UiKey } from '../i18n/ui';
 import {
   DEFAULT_VPN,
   loadVpnState,
@@ -41,6 +43,14 @@ type Props = {
   onBack: () => void;
 };
 
+function serverNameKey(id: ServerId): UiKey {
+  if (id === 'sao_paulo') return 'vpn.saopaulo';
+  if (id === 'lisbon') return 'vpn.lisbon';
+  if (id === 'berlin') return 'vpn.berlin';
+  if (id === 'tokyo') return 'vpn.tokyo';
+  return 'vpn.shadow';
+}
+
 function fakeIp(serverId: ServerId): string {
   const map: Record<ServerId, string> = {
     lisbon: '185.246.208.',
@@ -56,6 +66,7 @@ function fakeIp(serverId: ServerId): string {
 
 export function VpnApp({ topInset, onBack }: Props) {
   const { colors, scheme } = useAppTheme();
+  const { t } = useI18n();
   const [state, setState] = useState<VpnState>(DEFAULT_VPN);
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
@@ -90,15 +101,15 @@ export function VpnApp({ topInset, onBack }: Props) {
     await persist(next);
     setBusy(false);
     if (next.connected) {
-      notifySuccess('VPN conectada', `${server.name} · ${fakeIp(server.id)}`);
+      notifySuccess(t('vpn.connected'), `${t(serverNameKey(server.id))} · ${fakeIp(server.id)}`);
     } else {
-      notifyWarning('VPN desconectada', 'Sua rota voltou ao padrão.');
+      notifyWarning(t('vpn.disconnected'), t('vpn.routeDefault'));
     }
   };
 
   const selectServer = async (id: ServerId) => {
     if (state.connected) {
-      notifyWarning('Desconecte antes', 'Troque de servidor com a VPN off.');
+      notifyWarning(t('vpn.disconnectFirst'), t('vpn.changeOff'));
       return;
     }
     await persist({ ...state, serverId: id });
@@ -164,8 +175,8 @@ export function VpnApp({ topInset, onBack }: Props) {
                   {busy
                     ? '…'
                     : state.connected
-                      ? 'CONECTADO'
-                      : 'DESCONECTADO'}
+                      ? t('vpn.connectedStatus')
+                      : t('vpn.disconnectedStatus')}
                 </Text>
               </View>
             </LinearGradient>
@@ -173,16 +184,16 @@ export function VpnApp({ topInset, onBack }: Props) {
 
           <Text style={[styles.statusLine, { color: colors.text }]}>
             {state.connected
-              ? `IP mascarado · ${fakeIp(server.id)}`
-              : 'Toque no escudo para conectar'}
+              ? t('vpn.maskedIp', { ip: fakeIp(server.id) })
+              : t('vpn.tapShield')}
           </Text>
           <Text style={[styles.statusSub, { color: colors.textMuted }]}>
-            Servidor: {server.name} ({server.country})
+            {t('vpn.server')}: {t(serverNameKey(server.id))} ({server.country})
           </Text>
         </View>
 
         <Text style={[styles.section, { color: colors.textMuted }]}>
-          SERVIDORES
+          {t('vpn.servers')}
         </Text>
         {SERVERS.map((s) => {
           const selected = s.id === state.serverId;
@@ -216,10 +227,10 @@ export function VpnApp({ topInset, onBack }: Props) {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.serverName, { color: colors.text }]}>
-                  {s.name}
+                  {t(serverNameKey(s.id))}
                 </Text>
                 <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-                  ping {s.pingMs} ms · carga {s.load}%
+                  {t('vpn.pingLoad', { ping: s.pingMs, load: s.load })}
                 </Text>
               </View>
               {selected ? (
@@ -236,7 +247,7 @@ export function VpnApp({ topInset, onBack }: Props) {
         })}
 
         <Text style={[styles.disclaimer, { color: colors.textMuted }]}>
-          Mini-app narrativo. Não altera a rede real do aparelho.
+          {t('vpn.narrative')}
         </Text>
       </ScrollView>
     </View>

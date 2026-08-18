@@ -18,7 +18,6 @@ import {
 } from '../themes/catalog';
 import {
   loadWallet,
-  purchaseCover,
   purchaseTheme,
   setActiveTheme,
   type WalletState,
@@ -29,9 +28,12 @@ import {
   notifyWarning,
 } from '../notify/AppNotify';
 import { ThemePreviewModal } from './ThemePreviewModal';
-import { COVER_PRICE, PROFILE_COVERS, type ProfileCover } from '../covers/catalog';
+import { ShopButton, type ShopButtonVariant } from './ShopButton';
+import { GemIcon } from './GemIcon';
 import { darkColors } from '../theme/colors';
+import { Fonts } from '../theme/fonts';
 import { useAppTheme } from '../theme/ThemeContext';
+import { useI18n } from '../i18n/I18nContext';
 
 const { width: WIN_W } = Dimensions.get('window');
 const GAP = 10;
@@ -47,10 +49,10 @@ type Props = {
 
 export function ThemesPanel({ mode, topInset, onBack }: Props) {
   const { colors } = useAppTheme();
+  const { t } = useI18n();
   const ACCENT = colors.cyan;
   const [wallet, setWallet] = useState<WalletState | null>(null);
   const [preview, setPreview] = useState<ChatTheme | null>(null);
-  const [shopTab, setShopTab] = useState<'themes' | 'covers'>('themes');
   const [listW, setListW] = useState(WIN_W);
   const cardW = Math.max(120, (listW - 32 - GAP) / COLS);
 
@@ -77,75 +79,78 @@ export function ThemesPanel({ mode, topInset, onBack }: Props) {
     const result = await purchaseTheme(theme.id, theme.priceGems);
     if (!result.ok) {
       notifyWarning(
-        'Gemas insuficientes',
-        `Este tema custa ${theme.priceGems} gemas. Você tem ${result.wallet.gems}.`,
+        t('shop.noGems'),
+        t('shop.themeCost', {
+          price: theme.priceGems,
+          gems: result.wallet.gems,
+        }),
       );
       return;
     }
     setWallet(result.wallet);
     setPreview(null);
     if (!result.alreadyOwned) {
-      notifySuccess('Compra efetuada', `${theme.name} foi aplicado à conversa.`);
-    } else {
-      notifySuccess('Tema aplicado', theme.name);
-    }
-  };
-
-  const onBuyCover = async (cover: ProfileCover) => {
-    const result = await purchaseCover(cover.id, cover.priceGems);
-    if (!result.ok) {
-      notifyWarning(
-        'Gemas insuficientes',
-        `Esta capa custa ${cover.priceGems} gemas. Você tem ${result.wallet.gems}.`,
+      notifySuccess(
+        t('shop.bought'),
+        t('shop.themeApplied', { name: theme.name }),
       );
-      return;
+    } else {
+      notifySuccess(t('shop.themeOn'), theme.name);
     }
-    setWallet(result.wallet);
-    if (result.alreadyOwned) {
-      notifySuccess('Já possuída', 'Aplique esta capa no perfil.');
-      return;
-    }
-    notifySuccess('Compra efetuada', 'Capa desbloqueada. Aplique no perfil.');
   };
 
   const onApply = async (themeId: ChatThemeId) => {
     const result = await setActiveTheme(themeId);
     if (!result.ok) {
-      notifyError('Bloqueado', 'Compre este tema na Loja primeiro.');
+      notifyError(t('profile.blocked'), t('shop.lockedBuy'));
       return;
     }
     setWallet(result.wallet);
     setPreview(null);
-    notifySuccess('Tema aplicado');
+    notifySuccess(t('shop.themeOn'));
   };
 
-  const primaryFor = (theme: ChatTheme) => {
+  const primaryFor = (theme: ChatTheme): {
+    label: string;
+    action: () => void;
+    disabled: boolean;
+    variant: ShopButtonVariant;
+    price?: number;
+  } => {
     const isOwned = owned.has(theme.id);
     if (mode === 'shop') {
       if (isOwned) {
+        const inUse = activeId === theme.id;
         return {
-          label: activeId === theme.id ? 'Em uso' : 'Usar tema',
+          label: inUse ? t('shop.inUse') : t('shop.useTheme'),
           action: () => void onApply(theme.id),
-          disabled: activeId === theme.id,
+          disabled: inUse,
+          variant: (inUse ? 'active' : 'apply') as ShopButtonVariant,
         };
       }
       return {
-        label: `Comprar · ${theme.priceGems} gemas`,
+        label: t('shop.buy'),
         action: () => void onBuy(theme),
         disabled: false,
+        variant: 'buy' as ShopButtonVariant,
+        price: theme.priceGems,
       };
     }
     if (!isOwned) {
       return {
-        label: `Comprar na Loja · ${theme.priceGems}`,
+        label: t('shop.buy'),
         action: () => void onBuy(theme),
         disabled: false,
+        variant: 'buy' as ShopButtonVariant,
+        price: theme.priceGems,
       };
     }
+    const inUse = activeId === theme.id;
     return {
-      label: activeId === theme.id ? 'Em uso' : 'Aplicar',
+      label: inUse ? t('shop.inUse') : t('shop.apply'),
       action: () => void onApply(theme.id),
-      disabled: activeId === theme.id,
+      disabled: inUse,
+      variant: (inUse ? 'active' : 'apply') as ShopButtonVariant,
     };
   };
 
@@ -172,7 +177,7 @@ export function ThemesPanel({ mode, topInset, onBack }: Props) {
                 styles.backBtn,
                 pressed && styles.pressed,
               ]}
-              accessibilityLabel="Voltar"
+              accessibilityLabel={t('common.back')}
             >
               <Ionicons name="chevron-back" size={24} color={colors.text} />
             </Pressable>
@@ -184,173 +189,106 @@ export function ThemesPanel({ mode, topInset, onBack }: Props) {
                 { color: colors.text, fontSize: topInset === 0 ? 20 : 28 },
               ]}
             >
-              {mode === 'shop' ? 'Loja' : 'Tema'}
+              {mode === 'shop' ? t('shop.title') : t('shop.theme')}
             </Text>
             <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-              {mode === 'shop'
-                ? shopTab === 'covers'
-                  ? 'Capas de perfil'
-                  : 'Temas de conversa'
-                : 'Temas de conversa'}
+              {t('shop.chatThemes')}
             </Text>
           </View>
         </View>
         <View
-          style={[styles.gemsPill, { backgroundColor: colors.surface }]}
+          style={[
+            styles.gemsPill,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+            },
+          ]}
         >
-          <Ionicons name="diamond" size={16} color={ACCENT} />
+          <GemIcon size={16} />
           <Text style={[styles.gemsText, { color: colors.text }]}>{gems}</Text>
         </View>
       </View>
 
-      {mode === 'shop' ? (
-        <View style={styles.shopTabs}>
-          <Pressable
-            onPress={() => setShopTab('themes')}
-            style={[
-              styles.shopTab,
-              shopTab === 'themes' && { backgroundColor: colors.cyan },
-            ]}
-          >
-            <Text
-              style={[
-                styles.shopTabText,
-                { color: shopTab === 'themes' ? '#0a0a0c' : colors.textMuted },
-              ]}
-            >
-              Temas
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setShopTab('covers')}
-            style={[
-              styles.shopTab,
-              shopTab === 'covers' && { backgroundColor: colors.cyan },
-            ]}
-          >
-            <Text
-              style={[
-                styles.shopTabText,
-                { color: shopTab === 'covers' ? '#0a0a0c' : colors.textMuted },
-              ]}
-            >
-              Capas
-            </Text>
-          </Pressable>
-        </View>
-      ) : null}
-
-      {mode === 'shop' && shopTab === 'covers' ? (
-        <FlatList
-          data={PROFILE_COVERS}
-          keyExtractor={(c) => c.id}
-          numColumns={COLS}
-          columnWrapperStyle={styles.row}
-          contentContainerStyle={[
-            styles.list,
-            topInset === 0 && { paddingBottom: 24 },
-          ]}
-          renderItem={({ item }) => {
-            const isOwned = (wallet?.ownedCoverIds ?? []).includes(item.id);
-            return (
-              <Pressable
-                onPress={() => void onBuyCover(item)}
-                style={({ pressed }) => [
-                  styles.card,
-                  { width: cardW },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Image
-                  source={item.image}
-                  style={[styles.coverThumb, { height: cardW * 0.62 }]}
-                />
-                <Text style={styles.cardMeta}>
-                  {isOwned ? 'Adquirida' : `${COVER_PRICE} gemas`}
-                </Text>
-              </Pressable>
-            );
-          }}
-        />
-      ) : (
-        <>
-          <FlatList
-            data={data}
-            keyExtractor={(t) => t.id}
-            numColumns={COLS}
-            columnWrapperStyle={styles.row}
-            contentContainerStyle={[
-              styles.list,
-              topInset === 0 && { paddingBottom: 24 },
-            ]}
-            renderItem={({ item }) => {
-              const isOwned = owned.has(item.id);
-              const isActive = activeId === item.id;
-              return (
-                <Pressable
-                onPress={() => setPreview(item)}
-                style={({ pressed }) => [
-                  styles.card,
-                  { width: cardW },
-                  pressed && styles.pressed,
-                ]}
-              >
-                  {item.wallpaper ? (
-                    <Image
-                      source={item.wallpaper}
-                      style={[styles.thumb, { height: cardW * 1.25 }]}
-                    />
-                  ) : (
-                    <View
-                      style={[
-                        styles.thumb,
-                        styles.thumbDefault,
-                        { height: cardW * 1.25 },
-                      ]}
-                    >
-                      <Ionicons name="chatbubbles" size={28} color="#666" />
-                    </View>
-                  )}
-                  <View style={styles.swatches}>
-                    <View
-                      style={[styles.swatch, { backgroundColor: item.npcBubble }]}
-                    />
-                    <View
-                      style={[styles.swatch, { backgroundColor: item.mcBubble }]}
-                    />
-                  </View>
-                  <Text style={styles.cardName} numberOfLines={1}>
-                    {item.name}
-                  </Text>
-                  <Text style={styles.cardMeta}>
-                    {isActive
-                      ? 'Em uso'
-                      : isOwned
-                        ? 'Adquirido'
-                        : `${item.priceGems} gemas`}
-                  </Text>
-                  <Pressable
-                    onPress={() => setPreview(item)}
-                    style={styles.previewChip}
+      <FlatList
+        data={data}
+        keyExtractor={(item) => item.id}
+        numColumns={COLS}
+        columnWrapperStyle={styles.row}
+        contentContainerStyle={[
+          styles.list,
+          topInset === 0 && { paddingBottom: 24 },
+        ]}
+        renderItem={({ item }) => {
+          const isOwned = owned.has(item.id);
+          const isActive = activeId === item.id;
+          return (
+            <View style={[styles.card, { width: cardW }]}>
+              <Pressable onPress={() => setPreview(item)}>
+                {item.wallpaper ? (
+                  <Image
+                    source={item.wallpaper}
+                    style={[styles.thumb, { height: cardW * 1.25 }]}
+                  />
+                ) : (
+                  <View
+                    style={[
+                      styles.thumb,
+                      styles.thumbDefault,
+                      { height: cardW * 1.25 },
+                    ]}
                   >
-                    <Ionicons name="eye-outline" size={14} color={ACCENT} />
-                    <Text style={styles.previewChipText}>Preview</Text>
-                  </Pressable>
-                </Pressable>
-              );
-            }}
-          />
+                    <Ionicons name="chatbubbles" size={28} color="#666" />
+                  </View>
+                )}
+                {isOwned ? (
+                  <View style={styles.ownedBadge} pointerEvents="none">
+                    <Ionicons name="checkmark-circle" size={13} color="#0a0a0c" />
+                    <Text style={styles.ownedBadgeText}>{t('shop.owned')}</Text>
+                  </View>
+                ) : null}
+              </Pressable>
+              <View style={styles.swatches}>
+                <View
+                  style={[styles.swatch, { backgroundColor: item.npcBubble }]}
+                />
+                <View
+                  style={[styles.swatch, { backgroundColor: item.mcBubble }]}
+                />
+              </View>
+              <Text style={styles.cardName} numberOfLines={1}>
+                {item.id === 'default' ? t('shop.themeDefault') : item.name}
+              </Text>
+              <View style={styles.cardActions}>
+                <ShopButton
+                  compact
+                  variant={isActive ? 'active' : isOwned ? 'apply' : 'buy'}
+                  label={
+                    isActive
+                      ? t('shop.inUse')
+                      : isOwned
+                        ? t('shop.owned')
+                        : t('shop.buy')
+                  }
+                  price={item.priceGems}
+                  onPress={() => setPreview(item)}
+                />
+              </View>
+            </View>
+          );
+        }}
+      />
 
-          <ThemePreviewModal
-            visible={preview != null}
-            theme={preview}
-            onClose={() => setPreview(null)}
-            primaryLabel={preview ? primaryFor(preview).label : ''}
-            onPrimary={preview ? primaryFor(preview).action : undefined}
-            primaryDisabled={preview ? primaryFor(preview).disabled : true}
-          />
-        </>
-      )}
+      <ThemePreviewModal
+        visible={preview != null}
+        theme={preview}
+        onClose={() => setPreview(null)}
+        primaryLabel={preview ? primaryFor(preview).label : ''}
+        onPrimary={preview ? primaryFor(preview).action : undefined}
+        primaryDisabled={preview ? primaryFor(preview).disabled : true}
+        primaryVariant={preview ? primaryFor(preview).variant : 'apply'}
+        primaryPrice={preview ? primaryFor(preview).price : undefined}
+      />
     </View>
   );
 }
@@ -388,35 +326,40 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: '#1c1c1e',
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 16,
+    paddingVertical: 7,
+    borderRadius: 18,
+    borderWidth: 1,
   },
-  gemsText: { color: '#fff', fontWeight: '700', fontSize: 15 },
-  shopTabs: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-  },
-  shopTab: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: '#1c1c1e',
-  },
-  shopTabText: { fontSize: 13, fontWeight: '700' },
-  coverThumb: {
-    width: '100%',
-    backgroundColor: '#111',
+  gemsText: {
+    color: '#fff',
+    fontFamily: Fonts.semibold,
+    fontSize: 14,
   },
   list: { padding: 16, paddingBottom: 110 },
   row: { gap: GAP, marginBottom: GAP },
   card: {
     backgroundColor: '#1c1c1e',
-    borderRadius: 14,
+    borderRadius: 16,
     overflow: 'hidden',
     paddingBottom: 10,
+  },
+  ownedBadge: {
+    position: 'absolute',
+    left: 8,
+    bottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#5ce1ff',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  ownedBadgeText: {
+    color: '#0a0a0c',
+    fontFamily: Fonts.semibold,
+    fontSize: 11,
+    letterSpacing: 0.2,
   },
   thumb: {
     width: '100%',
@@ -438,30 +381,14 @@ const styles = StyleSheet.create({
   },
   cardName: {
     color: '#fff',
-    fontWeight: '700',
+    fontFamily: Fonts.semibold,
     fontSize: 14,
     marginTop: 8,
     paddingHorizontal: 10,
   },
-  cardMeta: {
-    color: '#8e8e93',
-    fontSize: 12,
-    marginTop: 2,
-    paddingHorizontal: 10,
-  },
-  previewChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 8,
+  cardActions: {
+    marginTop: 10,
     marginHorizontal: 10,
-    alignSelf: 'flex-start',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(92,225,255,0.35)',
   },
-  previewChipText: { color: darkColors.cyan, fontSize: 12, fontWeight: '600' },
   pressed: { opacity: 0.85 },
 });

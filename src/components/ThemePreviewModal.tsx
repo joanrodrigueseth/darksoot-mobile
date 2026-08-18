@@ -10,6 +10,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import type { ChatTheme } from '../themes/catalog';
+import { ShopButton, type ShopButtonVariant } from './ShopButton';
 import { colors } from '../theme/colors';
 import { Fonts } from '../theme/fonts';
 
@@ -43,6 +44,8 @@ type Props = {
   primaryLabel: string;
   onPrimary?: () => void;
   primaryDisabled?: boolean;
+  primaryVariant?: ShopButtonVariant;
+  primaryPrice?: number;
 };
 
 export function ThemePreviewModal({
@@ -52,6 +55,8 @@ export function ThemePreviewModal({
   primaryLabel,
   onPrimary,
   primaryDisabled,
+  primaryVariant = 'apply',
+  primaryPrice,
 }: Props) {
   const insets = useSafeAreaInsets();
   if (!theme) return null;
@@ -121,17 +126,13 @@ export function ThemePreviewModal({
 
         <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
           {onPrimary ? (
-            <Pressable
+            <ShopButton
+              label={primaryLabel}
+              variant={primaryDisabled ? 'active' : primaryVariant}
+              price={primaryPrice}
               onPress={onPrimary}
               disabled={primaryDisabled}
-              style={({ pressed }) => [
-                styles.primaryBtn,
-                primaryDisabled && styles.primaryDisabled,
-                pressed && !primaryDisabled && styles.pressed,
-              ]}
-            >
-              <Text style={styles.primaryText}>{primaryLabel}</Text>
-            </Pressable>
+            />
           ) : null}
         </View>
       </View>
@@ -197,17 +198,4 @@ const styles = StyleSheet.create({
     letterSpacing: 0.15,
   },
   footer: { paddingHorizontal: 16, paddingTop: 14 },
-  primaryBtn: {
-    backgroundColor: '#5ce1ff',
-    borderRadius: 14,
-    paddingVertical: 15,
-    alignItems: 'center',
-  },
-  primaryDisabled: { opacity: 0.4 },
-  primaryText: {
-    color: '#0a0a0c',
-    fontWeight: '800',
-    fontSize: 16,
-  },
-  pressed: { opacity: 0.85 },
 });

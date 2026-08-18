@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../theme/ThemeContext';
 import { Fonts } from '../theme/fonts';
+import { useI18n } from '../i18n/I18nContext';
 
 type Props = {
   canReply?: boolean;
@@ -16,15 +17,12 @@ export function ChatInputBar({
   onPressMessage,
 }: Props) {
   const { colors, scheme } = useAppTheme();
+  const { t } = useI18n();
   const pillBg = scheme === 'light' ? '#ffffff' : colors.surface;
   const sendBg = colors.accent;
   const placeholderColor =
     scheme === 'light' ? '#4a4a52' : '#d2d2d8';
-  const placeholder = composing
-    ? 'Escolha uma resposta…'
-    : canReply
-      ? 'Escreva uma mensagem'
-      : 'Escreva uma mensagem';
+  const placeholder = composing ? t('chat.choose') : t('chat.write');
 
   return (
     <View style={styles.wrap}>
@@ -75,7 +73,7 @@ const styles = StyleSheet.create({
   placeholder: {
     flex: 1,
     fontFamily: Fonts.regular,
-    fontSize: 15,
+    fontSize: 17,
     letterSpacing: 0.2,
   },
   send: {

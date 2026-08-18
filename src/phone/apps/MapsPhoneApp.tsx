@@ -9,21 +9,23 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { PhoneAppHeader } from '../PhoneChrome';
+import { useI18n } from '../../i18n/I18nContext';
+import type { UiKey } from '../../i18n/ui';
 
 type Pin = {
   id: string;
-  name: string;
-  hint: string;
+  nameKey: UiKey;
+  hintKey: UiKey;
   x: number;
   y: number;
 };
 
 const PINS: Pin[] = [
-  { id: 'forest', name: 'Floresta Soot', hint: 'Trilha fechada após o anoitecer.', x: 28, y: 38 },
-  { id: 'diner', name: 'Diner da estrada', hint: 'Café ruim, Wi-Fi pior.', x: 62, y: 30 },
-  { id: 'cabin', name: 'Cabana', hint: 'Último sinal de Ruby.', x: 44, y: 58 },
-  { id: 'tower', name: 'Torre de rádio', hint: 'Frequência 87.9 · estática.', x: 74, y: 62 },
-  { id: 'school', name: 'Escola', hint: 'Arquivos do porão lacrados.', x: 22, y: 70 },
+  { id: 'forest', nameKey: 'maps.forest', hintKey: 'maps.forestHint', x: 28, y: 38 },
+  { id: 'diner', nameKey: 'maps.diner', hintKey: 'maps.dinerHint', x: 62, y: 30 },
+  { id: 'cabin', nameKey: 'maps.cabin', hintKey: 'maps.cabinHint', x: 44, y: 58 },
+  { id: 'tower', nameKey: 'maps.tower', hintKey: 'maps.towerHint', x: 74, y: 62 },
+  { id: 'school', nameKey: 'maps.school', hintKey: 'maps.schoolHint', x: 22, y: 70 },
 ];
 
 type Props = {
@@ -31,6 +33,7 @@ type Props = {
 };
 
 export function MapsPhoneApp({ onBack }: Props) {
+  const { t } = useI18n();
   const [active, setActive] = useState<Pin | null>(PINS[2]);
   const [query, setQuery] = useState('');
   const [follow, setFollow] = useState(false);
@@ -38,12 +41,12 @@ export function MapsPhoneApp({ onBack }: Props) {
   const pins = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return PINS;
-    return PINS.filter((p) => p.name.toLowerCase().includes(q));
-  }, [query]);
+    return PINS.filter((p) => t(p.nameKey).toLowerCase().includes(q));
+  }, [query, t]);
 
   return (
     <View style={styles.wrap}>
-      <PhoneAppHeader title="Mapas" onBack={onBack} tint="#101820" />
+      <PhoneAppHeader title={t('app.maps')} onBack={onBack} tint="#101820" />
       <View style={styles.map}>
         <LinearGradient
           colors={['#1a2e28', '#24362c', '#1c2a24', '#15201c']}
@@ -71,7 +74,7 @@ export function MapsPhoneApp({ onBack }: Props) {
               <View style={[styles.pinHead, on && styles.pinHeadOn]}>
                 <Ionicons name="location" size={on ? 22 : 18} color="#fff" />
               </View>
-              {on ? <Text style={styles.pinLabel}>{pin.name}</Text> : null}
+              {on ? <Text style={styles.pinLabel}>{t(pin.nameKey)}</Text> : null}
             </Pressable>
           );
         })}
@@ -83,7 +86,7 @@ export function MapsPhoneApp({ onBack }: Props) {
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Buscar lugar"
+            placeholder={t('maps.search')}
             placeholderTextColor="#6d6d72"
             style={styles.searchInput}
           />
@@ -104,8 +107,8 @@ export function MapsPhoneApp({ onBack }: Props) {
       {active ? (
         <View style={styles.card}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.cardTitle}>{active.name}</Text>
-            <Text style={styles.cardHint}>{active.hint}</Text>
+            <Text style={styles.cardTitle}>{t(active.nameKey)}</Text>
+            <Text style={styles.cardHint}>{t(active.hintKey)}</Text>
           </View>
           <View style={styles.goBtn}>
             <Ionicons name="navigate" size={16} color="#0a0a0c" />

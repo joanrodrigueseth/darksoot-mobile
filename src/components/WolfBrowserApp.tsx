@@ -18,6 +18,7 @@ import { notifyWarning } from '../notify/AppNotify';
 import { useAppTheme } from '../theme/ThemeContext';
 import { CURATED_PAGES, resolveBrowserTarget } from '../apps/browserPages';
 import { WOLF_ICON } from '../phone/catalog';
+import { useI18n } from '../i18n/I18nContext';
 
 type Props = {
   topInset: number;
@@ -26,6 +27,7 @@ type Props = {
 
 export function WolfBrowserApp({ topInset, onBack }: Props) {
   const { colors, scheme } = useAppTheme();
+  const { t } = useI18n();
   const webRef = useRef<WebViewType>(null);
   const [address, setAddress] = useState('findruby.local');
   const [currentUrl, setCurrentUrl] = useState('');
@@ -42,7 +44,7 @@ export function WolfBrowserApp({ topInset, onBack }: Props) {
     (raw: string) => {
       const target = resolveBrowserTarget(raw);
       if (target.blocked || !target.uri) {
-        notifyWarning('Internet', target.reason ?? 'Endereço bloqueado');
+        notifyWarning(t('app.browser'), target.reason ?? t('browser.blocked'));
         return;
       }
       setAddress(target.displayUrl);
@@ -145,7 +147,7 @@ export function WolfBrowserApp({ topInset, onBack }: Props) {
             autoCorrect={false}
             keyboardType="url"
             returnKeyType="go"
-            placeholder="Digite uma URL…"
+            placeholder={t('browser.urlPlaceholder')}
             placeholderTextColor={colors.textMuted}
             selectTextOnFocus
           />
@@ -166,14 +168,14 @@ export function WolfBrowserApp({ topInset, onBack }: Props) {
         >
           <Image source={WOLF_ICON} style={styles.homeLogo} />
           <Text style={[styles.homeTitle, { color: colors.text }]}>
-            Internet
+            {t('app.browser')}
           </Text>
           <Text style={[styles.homeSub, { color: colors.textMuted }]}>
-            Digite a URL de uma página específica ou abra um favorito.
+            {t('browser.hint')}
           </Text>
 
           <Text style={[styles.section, { color: colors.textMuted }]}>
-            PÁGINAS
+            {t('browser.pages')}
           </Text>
           {homeBookmarks.map((page) => (
             <Pressable
@@ -195,13 +197,17 @@ export function WolfBrowserApp({ topInset, onBack }: Props) {
                 <Text style={[styles.bookmarkTitle, { color: colors.text }]}>
                   {page.title}
                 </Text>
-                {page.hint ? (
-                  <Text
-                    style={[styles.bookmarkHint, { color: colors.textMuted }]}
-                  >
-                    {page.hint}
-                  </Text>
-                ) : null}
+                <Text
+                  style={[styles.bookmarkHint, { color: colors.textMuted }]}
+                >
+                  {page.host === 'findruby.local'
+                    ? t('browser.forumHint')
+                    : page.host === 'soot.local'
+                      ? t('browser.mirrorHint')
+                      : page.host === 'example.com'
+                        ? t('browser.testHint')
+                        : t('browser.searchHint')}
+                </Text>
               </View>
               <Ionicons
                 name="chevron-forward"
@@ -229,8 +235,8 @@ export function WolfBrowserApp({ topInset, onBack }: Props) {
             onError={() => {
               setLoading(false);
               notifyWarning(
-                'Falha ao carregar',
-                'Não foi possível abrir esta página.',
+                t('browser.loadFailTitle'),
+                t('browser.loadFail'),
               );
             }}
             startInLoadingState

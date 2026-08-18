@@ -9,12 +9,15 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { formatPhoneDate, formatPhoneTime } from './clock';
+import { useI18n } from '../i18n/I18nContext';
+import { playPhoneUnlock } from '../audio/sounds';
 
 type Props = {
   onUnlock: () => void;
 };
 
 export function LockScreen({ onUnlock }: Props) {
+  const { t } = useI18n();
   const [now, setNow] = useState(() => new Date());
   const translateY = useRef(new Animated.Value(0)).current;
   const fingerScale = useRef(new Animated.Value(1)).current;
@@ -29,6 +32,7 @@ export function LockScreen({ onUnlock }: Props) {
   const unlock = () => {
     if (unlocking.current) return;
     unlocking.current = true;
+    void playPhoneUnlock();
     Animated.timing(translateY, {
       toValue: -640,
       duration: 240,
@@ -90,7 +94,7 @@ export function LockScreen({ onUnlock }: Props) {
       </View>
 
       <View style={styles.unlockArea}>
-        <Text style={styles.hint}>Deslize para cima</Text>
+        <Text style={styles.hint}>{t('lock.swipeUp')}</Text>
         <Ionicons name="chevron-up" size={18} color="rgba(255,255,255,0.7)" />
 
         <Pressable onPress={onFinger} hitSlop={12} style={styles.fingerHit}>
@@ -107,7 +111,7 @@ export function LockScreen({ onUnlock }: Props) {
             <Ionicons name="finger-print" size={42} color="#dbe7f0" />
           </Animated.View>
         </Pressable>
-        <Text style={styles.fingerHint}>ou toque na digital</Text>
+        <Text style={styles.fingerHint}>{t('lock.fingerprint')}</Text>
       </View>
     </Animated.View>
   );
