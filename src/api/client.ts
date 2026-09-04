@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { CONTACT_MEDIA_KEYS, contactPhone } from '../characters/assets';
+import { CONTACT_BANNER_KEYS, CONTACT_MEDIA_KEYS, contactPhone } from '../characters/assets';
 import { formatHttpError } from './errors';
 
 /**
@@ -71,6 +71,7 @@ export type StoryChoice = {
   next: string;
   premium?: boolean;
   priceGems?: number;
+  romantic?: boolean;
 };
 
 export type ChatEvent =
@@ -188,7 +189,7 @@ export async function fetchContactProfile(contactId: string) {
         data.profile.unlocked && CONTACT_MEDIA_KEYS[contactId]
           ? [...CONTACT_MEDIA_KEYS[contactId]]
           : data.profile.mediaKeys.filter((k) => k !== 'ruby_notebook'),
-      bannerKey: contactId === 'lowe' ? 'cover_20' : data.profile.bannerKey,
+      bannerKey: CONTACT_BANNER_KEYS[contactId] ?? data.profile.bannerKey,
       link:
         contactId === 'lowe' || /findruby\.local/i.test(data.profile.link ?? '')
           ? ''

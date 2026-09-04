@@ -10,15 +10,9 @@ type Props = {
   tab: ProfileMediaTab;
   onChange: (tab: ProfileMediaTab) => void;
   rightSlot?: React.ReactNode;
-  showLinks?: boolean;
 };
 
-export function ProfileMediaTabs({
-  tab,
-  onChange,
-  rightSlot,
-  showLinks = true,
-}: Props) {
+export function ProfileMediaTabs({ tab, onChange, rightSlot }: Props) {
   const { colors, scheme } = useAppTheme();
   const { t } = useI18n();
   const dividerColor =
@@ -46,22 +40,18 @@ export function ProfileMediaTabs({
             color={tab === 'grid' ? colors.cyan : colors.textMuted}
           />
         </Pressable>
-        {showLinks ? (
-          <>
-            <View style={[styles.divider, { backgroundColor: dividerColor }]} />
-            <Pressable
-              onPress={() => onChange('link')}
-              style={styles.tab}
-              hitSlop={8}
-            >
-              <Ionicons
-                name="link"
-                size={20}
-                color={tab === 'link' ? colors.cyan : colors.textMuted}
-              />
-            </Pressable>
-          </>
-        ) : null}
+        <View style={[styles.divider, { backgroundColor: dividerColor }]} />
+        <Pressable
+          onPress={() => onChange('link')}
+          style={styles.tab}
+          hitSlop={8}
+        >
+          <Ionicons
+            name="link"
+            size={20}
+            color={tab === 'link' ? colors.cyan : colors.textMuted}
+          />
+        </Pressable>
       </View>
     </View>
   );

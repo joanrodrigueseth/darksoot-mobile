@@ -19,6 +19,7 @@ import {
 } from '../api/client';
 import {
   bannerGradient,
+  CONTACT_BANNER_KEYS,
   contactPhone,
   mediaEntry,
   mediaThumb,
@@ -126,7 +127,7 @@ export function CharacterProfileScreen({ navigation, route }: Props) {
   }
 
   const bannerCover = getProfileCover(
-    contactId === 'lowe' ? 'cover_20' : profile.bannerKey,
+    CONTACT_BANNER_KEYS[contactId] ?? profile.bannerKey,
   );
   const bannerColors = bannerGradient(profile.bannerKey);
   const hasLink = Boolean(

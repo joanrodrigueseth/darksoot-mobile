@@ -1,6 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import {
+  Animated,
+  Easing,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import type { StoryChoice } from '../api/client';
 import { loadProfile } from '../profile/storage';
 import { UserAvatar } from './UserAvatar';
@@ -11,6 +18,9 @@ import { playChoiceSpecial, playChoiceSpecial1 } from '../audio/sounds';
 import { refundGems, spendGems } from '../themes/storage';
 import { notifyWarning } from '../notify/AppNotify';
 import { GemIcon } from './GemIcon';
+
+const premiumIcon = require('../../assets/chat/premium_icon.png');
+const loveIcon = require('../../assets/chat/love_icon.png');
 
 type Props = {
   choices: StoryChoice[];
@@ -28,6 +38,12 @@ function isPremiumChoice(choice: StoryChoice): boolean {
 
 function premiumPrice(choice: StoryChoice): number {
   return choice.priceGems && choice.priceGems > 0 ? choice.priceGems : 15;
+}
+
+function choiceBadge(choice: StoryChoice) {
+  if (choice.romantic) return loveIcon;
+  if (isPremiumChoice(choice)) return premiumIcon;
+  return null;
 }
 
 /** Painel de respostas no rodapé (estilo Duskwood/Moonvale). */
@@ -118,6 +134,7 @@ export function ReplyPanel({ choices, onSelect, disabled }: Props) {
           const anim = optionAnimsRef.current[i];
           const premium = isPremiumChoice(c);
           const price = premiumPrice(c);
+          const badge = choiceBadge(c);
           return (
             <Animated.View
               key={c.id}
@@ -170,21 +187,28 @@ export function ReplyPanel({ choices, onSelect, disabled }: Props) {
                 style={({ pressed }) => [
                   styles.option,
                   c.id === 'open_minigame' && styles.special,
-                  premium && styles.premium,
                   i > 0 && styles.optionBorder,
                   pressed && styles.pressed,
                   disabled && styles.disabled,
                 ]}
               >
-                <Text
-                  style={[
-                    styles.label,
-                    c.id === 'open_minigame' && styles.specialLabel,
-                    premium && styles.premiumLabel,
-                  ]}
-                >
-                  {translateStory(cleanLabel(c.label))}
-                </Text>
+                <View style={styles.labelRow}>
+                  <Text
+                    style={[
+                      styles.label,
+                      c.id === 'open_minigame' && styles.specialLabel,
+                    ]}
+                  >
+                    {translateStory(cleanLabel(c.label))}
+                  </Text>
+                  {badge ? (
+                    <Image
+                      source={badge}
+                      style={styles.choiceIcon}
+                      resizeMode="contain"
+                    />
+                  ) : null}
+                </View>
                 {premium ? (
                   <View style={styles.priceChip}>
                     <GemIcon size={14} />
@@ -236,12 +260,24 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.06)',
   },
   disabled: { opacity: 0.5 },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    maxWidth: '100%',
+  },
+  choiceIcon: {
+    width: 22,
+    height: 22,
+  },
   label: {
     color: '#1a1a1a',
     fontFamily: Fonts.regular,
     fontSize: 18,
     lineHeight: 26,
     textAlign: 'center',
+    flexShrink: 1,
   },
   special: {
     backgroundColor: 'rgba(92, 225, 255, 0.16)',
@@ -249,13 +285,6 @@ const styles = StyleSheet.create({
   specialLabel: {
     color: '#0a5a70',
     fontWeight: '700',
-  },
-  premium: {
-    backgroundColor: 'rgba(232, 176, 62, 0.22)',
-  },
-  premiumLabel: {
-    color: '#6a4300',
-    fontFamily: Fonts.semibold,
   },
   priceChip: {
     marginTop: 8,
@@ -265,10 +294,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: 12,
-    backgroundColor: 'rgba(138, 90, 0, 0.12)',
+    backgroundColor: 'rgba(0,0,0,0.08)',
   },
   priceText: {
-    color: '#8a5a00',
+    color: '#1a1a1a',
     fontFamily: Fonts.semibold,
     fontSize: 13,
   },

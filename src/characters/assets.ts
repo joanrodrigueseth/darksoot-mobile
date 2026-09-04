@@ -123,6 +123,11 @@ export const CONTACT_MEDIA_KEYS: Record<string, readonly string[]> = {
   liv: LIV_MEDIA_KEYS,
 };
 
+export const CONTACT_BANNER_KEYS: Record<string, string> = {
+  lowe: 'cover_20',
+  liv: 'cover_15',
+};
+
 const AVATARS: Record<string, ImageSourcePropType> = {
   lowe: loweProfile,
   liv: livProfile,

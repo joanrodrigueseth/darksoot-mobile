@@ -28,6 +28,7 @@ import {
   type MessageSpeed,
 } from '../settings/storage';
 import { spendGems, subscribeWallet } from '../themes/storage';
+import { GemIcon } from '../components/GemIcon';
 import { useAppTheme } from '../theme/ThemeContext';
 import type { AppColors } from '../theme/colors';
 import type { RootStackParamList } from '../navigation/types';
@@ -285,6 +286,15 @@ export function SettingsScreen({ navigation }: Props) {
                         size={11}
                         color={colors.textMuted}
                       />
+                      <Text
+                        style={[
+                          styles.speedPrice,
+                          { color: colors.textMuted },
+                        ]}
+                      >
+                        {FAST_SPEED_PRICE}
+                      </Text>
+                      <GemIcon size={12} />
                     </View>
                   ) : null}
                 </Pressable>
@@ -616,6 +626,10 @@ function createStyles(colors: AppColors) {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 3,
+    },
+    speedPrice: {
+      fontSize: 11,
+      fontWeight: '700',
     },
     rowPress: {
       flexDirection: 'row',

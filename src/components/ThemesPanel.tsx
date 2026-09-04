@@ -29,7 +29,6 @@ import {
 } from '../notify/AppNotify';
 import { ThemePreviewModal } from './ThemePreviewModal';
 import { ShopButton, type ShopButtonVariant } from './ShopButton';
-import { GemIcon } from './GemIcon';
 import { darkColors } from '../theme/colors';
 import { Fonts } from '../theme/fonts';
 import { useAppTheme } from '../theme/ThemeContext';
@@ -73,7 +72,6 @@ export function ThemesPanel({ mode, topInset, onBack }: Props) {
 
   const owned = new Set(wallet?.ownedThemeIds ?? ['default']);
   const activeId = wallet?.activeThemeId ?? 'default';
-  const gems = wallet?.gems ?? 0;
 
   const onBuy = async (theme: ChatTheme) => {
     const result = await purchaseTheme(theme.id, theme.priceGems);
@@ -196,18 +194,6 @@ export function ThemesPanel({ mode, topInset, onBack }: Props) {
             </Text>
           </View>
         </View>
-        <View
-          style={[
-            styles.gemsPill,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-            },
-          ]}
-        >
-          <GemIcon size={16} />
-          <Text style={[styles.gemsText, { color: colors.text }]}>{gems}</Text>
-        </View>
       </View>
 
       <FlatList
@@ -320,21 +306,6 @@ const styles = StyleSheet.create({
   },
   title: { color: '#fff', fontSize: 28, fontWeight: '800' },
   subtitle: { color: '#8e8e93', marginTop: 4, fontSize: 14 },
-  gemsPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#1c1c1e',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 18,
-    borderWidth: 1,
-  },
-  gemsText: {
-    color: '#fff',
-    fontFamily: Fonts.semibold,
-    fontSize: 14,
-  },
   list: { padding: 16, paddingBottom: 110 },
   row: { gap: GAP, marginBottom: GAP },
   card: {

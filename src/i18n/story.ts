@@ -6,8 +6,11 @@ const EN: Record<string, string> = {
   'Oi?': 'Hey?',
   'Lowe? Sou eu. Senti que alguma coisa estava errada.':
     "Lowe? It's me. I felt like something was wrong.",
+  'Lowe? Sou eu. Ainda penso em você. Senti sua falta.':
+    "Lowe? It's me. I still think about you. I missed you.",
   'Mc…': 'Mc…',
   'Então você também sentiu.': 'Then you felt it too.',
+  'Eu também senti sua falta.': 'I missed you too.',
   'Sou eu. O Lowe, irmão da Ruby.': "It's me. Lowe, Ruby's brother.",
   'Sou eu, o Lowe, irmão da Ruby': "It's me, Lowe, Ruby's brother",
   'Ah meu Deus, Lowe?': 'Oh my God, Lowe?',
@@ -77,8 +80,11 @@ const ES: Record<string, string> = {
   'Oi?': '¿Hola?',
   'Lowe? Sou eu. Senti que alguma coisa estava errada.':
     '¿Lowe? Soy yo. Sentí que algo andaba mal.',
+  'Lowe? Sou eu. Ainda penso em você. Senti sua falta.':
+    '¿Lowe? Soy yo. Todavía pienso en ti. Te extrañé.',
   'Mc…': 'Mc…',
   'Então você também sentiu.': 'Entonces tú también lo sentiste.',
+  'Eu também senti sua falta.': 'Yo también te extrañé.',
   'Sou eu. O Lowe, irmão da Ruby.': 'Soy yo. Lowe, el hermano de Ruby.',
   'Sou eu, o Lowe, irmão da Ruby': 'Soy yo, Lowe, el hermano de Ruby',
   'Ah meu Deus, Lowe?': 'Ay Dios mío, ¿Lowe?',

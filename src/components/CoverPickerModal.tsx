@@ -41,7 +41,6 @@ const CELL = (WIN_W - PAD * 2 - GAP * (COLS - 1)) / COLS;
 
 export function CoverPickerModal({
   visible,
-  gems,
   ownedIds,
   activeId,
   onClose,
@@ -68,10 +67,7 @@ export function CoverPickerModal({
             <Ionicons name="close" size={26} color={colors.text} />
           </Pressable>
           <Text style={[styles.title, { color: colors.text }]}>{t('shop.covers')}</Text>
-          <View style={[styles.gemsPill, { backgroundColor: colors.surface }]}>
-            <GemIcon size={14} />
-            <Text style={[styles.gemsText, { color: colors.text }]}>{gems}</Text>
-          </View>
+          <View style={styles.iconBtn} />
         </View>
 
         <FlatList
@@ -183,16 +179,6 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '800',
   },
-  gemsPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 14,
-    marginRight: 6,
-  },
-  gemsText: { fontWeight: '700', fontSize: 14 },
   list: { paddingHorizontal: PAD, paddingTop: 14 },
   row: { gap: GAP, marginBottom: GAP },
   cell: {
